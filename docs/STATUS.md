@@ -1,5 +1,24 @@
 # 进度
 
+## STATUS-110：别的对话压缩上下文，这边也弹「正在压缩」（2026-11-30）
+
+用户报：一个对话压缩上下文的时候，所有的对话都能看得到。
+
+原因：前端把压缩提示存成了**全局单例**（`app.compactionToast`），而 `compaction_start` / `compaction_end`
+事件本身是带 key 的（Core 广播的 `event` 信封里有）。`onEvent` 收到 B 的压缩事件也弹同一张卡，看起来就像
+「所有的对话都在压缩」。
+
+修法：按 key 记（`app.compactionToasts[key]`）。`compaction_start` 只在 `key === app.currentKey` 时弹——
+后台对话压缩不打扰；`compaction_end` 只翻当前对话的卡片、只在当前对话弹结果；点按钮那路同样按 key 记。
+B 的结束事件照常 `refresh_stats`（用量确实变了），只是不弹提示。
+
+测试 `scripts/ui-tests/compaction-toast.test.js`（5 组：后台压缩无提示、当前压缩有提示、B 的结束不动 A 的卡片、
+A 结束翻卡、Pi 自动压缩也有提示）。注意 onSessionState 会把 currentKey 指到最后到的会话——测试里想让 A 是
+当前对话就最后 seed A；`window.app.currentKey = …` 在测试作用域里赋的不是 app.js 内部那个绑定，别用。
+
+版本 0.5.21。
+
+
 ## STATUS-109：右键对话可以「刷新」（让这个对话重读 agents / skills / prompts / 扩展）（2026-11-30）
 
 用户问：中途改了 AGENTS.md 或某个 skill，怎么只让某个对话重新加载？——之前做不到：Pi 的 RPC 没有 reload 命令，

@@ -2519,6 +2519,7 @@ const modelState = { open: false, provider: '常用', query: '', focus: 0, rows:
 
 /** 常用名单是全局的（跨对话、跨设备）：一个地方变了，所有面板看到的都得是同一份。 */
 app.recentModels = app.recentModels || [];
+app.compactionToasts = app.compactionToasts || {};
 
 /** 点刷新之后等多久放弃：Core 那边问 Pi 最多等 20 秒，这里再留点余量。 */
 let modelRefreshTimer = 0;
@@ -5474,12 +5475,12 @@ el.compactBtn.addEventListener('click', () => {
   const session = current();
   if (!session) return;
   send({ type: 'compact', key: session.key });
-  if (!app.compactionToast) {
+  if (!app.compactionToasts[session.key]) {
     const handle = statusToast('正在压缩上下文');
-    app.compactionToast = handle;
+    app.compactionToasts[session.key] = handle;
     window.setTimeout(() => {
-      if (app.compactionToast !== handle) return;
-      app.compactionToast = null;
+      if (app.compactionToasts[session.key] !== handle) return;
+      delete app.compactionToasts[session.key];
       handle.update('压缩好像没结束，可以再点一次', 'warning');
     }, 120000);
   }
@@ -7390,14 +7391,18 @@ function onEvent(key, event) {
 
     case 'compaction_start':
       // 也可能是 Pi 自己触发的自动压缩，这时没有点击过按钮。
-      app.compactionToast = app.compactionToast || statusToast('正在压缩上下文');
+      // 只在压缩的那个对话里提示：别的对话弹这个只会让人以为是自己的上下文在压缩。
+      if (key === app.currentKey && !app.compactionToasts[key]) {
+        app.compactionToasts[key] = statusToast('正在压缩上下文');
+      }
       break;
 
     case 'compaction_end': {
-      const running = app.compactionToast;
-      app.compactionToast = null;
-      if (running) running.update('上下文已压缩');
-      else toast('上下文已压缩');
+      const running = app.compactionToasts[key];
+      delete app.compactionToasts[key];
+      // 正看着它压缩：卡片翻成结果就行，不用再弹一张。
+      if (running && key === app.currentKey) running.update('上下文已压缩');
+      else if (key === app.currentKey) toast('上下文已压缩');
       send({ type: 'refresh_stats', key });
       break;
     }
