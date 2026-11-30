@@ -1980,6 +1980,14 @@ public sealed class CenterHub
             }
 
             Log.Write($"对话 {conversation.Id} 子进程退出 code={code} stderr={stderr.Replace(Environment.NewLine, " | ")}");
+
+            // 我们自己关的（刷新模型清单时重起、服务收尾）不是故障：Pi 正常退出 code=0，
+            // 广播出去前端会弹「Pi 运行时退出了」，那是误报。只记日志。
+            if (session.ClosedByUs)
+            {
+                return;
+            }
+
             Broadcast(new JsonObject
             {
                 ["type"] = "process_exit",
@@ -2180,6 +2188,41 @@ public sealed class CenterHub
     /// 已经起来的进程里还是老代码。发话前对一眼，不一致就重起一个——Pi 那边 resume 的是同一个
     /// 会话文件，历史不丢；而且只在空闲时走这条路，不会把一轮半路掐断。
     /// </summary>
+    /// <summary>
+    /// 把所有空闲对话的 Pi 子进程关掉（不重起，下次用到时 EnsureLive 会起新的）。
+    /// 用于「模型清单可能变了」的时刻：Pi 不重读 models.json，老进程永远回旧清单。
+    /// 正在工作的对话跳过；<paramref name="exceptId"/> 之后的调用方自己重起。
+    /// </summary>
+    private async Task RestartIdleSessionsAsync(string exceptId)
+    {
+        Live[] entries;
+        lock (_gate)
+        {
+            entries = _live.Values.Where(entry => !entry.Streaming).ToArray();
+            foreach (var entry in entries)
+            {
+                _live.Remove(entry.Conversation.Id);
+            }
+        }
+
+        foreach (var entry in entries)
+        {
+            try
+            {
+                await entry.Session.DisposeAsync();
+            }
+            catch (Exception error)
+            {
+                Log.Write($"关会话 {entry.Conversation.Id} 失败：{error.Message}");
+            }
+        }
+
+        if (entries.Length > 0)
+        {
+            Log.Write($"重起 {entries.Length} 个空闲会话的子进程以重读模型清单");
+        }
+    }
+
     private async Task<Live> RollForwardPiVersionAsync(Live live)
     {
         var current = PiLocator.CurrentVersion();
@@ -2709,26 +2752,14 @@ public sealed class CenterHub
         }
 
         // Pi 的 RPC 模式没有 reload/refresh 命令，get_available_models 只回进程启动时读进内存的那份
-        // models.json，之后文件变了也不重读（没有文件监听）。所以强制刷新必须把这个对话的子进程
-        // 重起一次，否则永远拿到旧清单。只有这个对话的进程会重起，别的对话不受影响；
-        // 正在跑的对话上面已经拦住了，到不了这里。
+        // models.json，之后文件变了也不重读（没有文件监听）。所以要看到新清单，子进程必须重起——
+        // 而且是**所有**对话的都重起，只重起当前这个的话，切到别的对话看到的还是老清单。
+        // 正在工作的对话不动（半路掐断一轮会丢上下文），它空闲后下次发消息时走 RollForward 那条路。
         if (force)
         {
-            try
-            {
-                lock (_gate)
-                {
-                    _live.Remove(id);
-                }
-
-                await live.Session.DisposeAsync();
-                live = EnsureLive(RequireConversation(id));
-                await ApplyStoredSettingsAsync(live);
-            }
-            catch (Exception error)
-            {
-                Log.Write($"重起子进程取模型清单失败（{id}）：{error.Message}");
-            }
+            await RestartIdleSessionsAsync(id);
+            live = EnsureLive(RequireConversation(id));
+            await ApplyStoredSettingsAsync(live);
         }
 
         JsonObject? modelData = null;

@@ -32,6 +32,9 @@ public sealed class PiSession : IAsyncDisposable
     public string? SessionPath { get; }
     public bool IsRunning => !_disposed && !_transport.HasExited;
 
+    /// <summary>是我们主动关的（重起子进程、服务收尾），不是 Pi 自己崩的。Exited 回调据此决定要不要广播。</summary>
+    public bool ClosedByUs { get; private set; }
+
     private PiSession(IPiTransport transport, string workingDirectory, string? sessionPath)
     {
         _transport = transport;
@@ -231,6 +234,7 @@ public sealed class PiSession : IAsyncDisposable
         }
 
         _disposed = true;
+        ClosedByUs = true;
         try
         {
             // 关 stdin 请求有序退出；Pi 处理完手头工作再退出，所以给一段时间再强杀。
