@@ -4,6 +4,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using SevenStation.Shared;
 
 namespace SevenStation.Core.Agents;
 
@@ -100,6 +101,21 @@ public sealed class PiUpdates
                 _checkedAtUtc = DateTime.UtcNow;
                 _checking = false;
             }
+
+            // 自动检查成功时是静默的：界面没提醒就无法区分「真的没更新」和「根本没查到」。
+            // 每次落一行结果，排查「为什么没提示」先看这里。
+            var outdated = (snapshot["packages"] as JsonArray)?.OfType<JsonObject>()
+                .Where(entry => entry["hasUpdate"]?.GetValue<bool>() == true)
+                .Select(entry => entry["name"]?.GetValue<string>())
+                .Where(name => !string.IsNullOrEmpty(name))
+                .ToList() ?? [];
+            var errors = (snapshot["packages"] as JsonArray)?.OfType<JsonObject>()
+                .Where(entry => (entry["error"]?.GetValue<string>() ?? string.Empty).Length > 0)
+                .Select(entry => entry["name"]?.GetValue<string>() + "（" + entry["error"]?.GetValue<string>() + "）")
+                .ToList() ?? [];
+            Log.Write($"检查更新完成：Pi {(snapshot["pi"] is JsonObject piEntry && piEntry["hasUpdate"]?.GetValue<bool>() == true ? "有新版 " + piEntry["latest"]?.GetValue<string>() : "已是最新")}，" +
+                $"扩展 {outdated.Count} 个待更新{(outdated.Count > 0 ? "（" + string.Join("、", outdated) + "）" : string.Empty)}" +
+                (errors.Count > 0 ? $"，{errors.Count} 个查询失败（{string.Join("、", errors)}）" : string.Empty));
 
             return Current();
         }

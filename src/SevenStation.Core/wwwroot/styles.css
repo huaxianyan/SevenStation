@@ -1645,6 +1645,7 @@ button { cursor: pointer; }
 .badge-soft { background: var(--active); color: var(--text-mute); }
 .badge-plain { background: transparent; border: 1px solid var(--border); color: var(--text-mute); }
 .badge-warn { background: color-mix(in oklab, #c8891a 14%, transparent); color: color-mix(in oklab, #c8891a 78%, var(--text)); }
+.badge-update { background: var(--upd-soft); border: 1px solid var(--upd-line); color: var(--upd); }
 
 /* 页面模式下顶栏只留标题和展开边栏的按钮。 */
 .main.is-page .controls > *:not(#sidebarToggle) { display: none !important; }

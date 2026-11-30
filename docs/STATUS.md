@@ -1,5 +1,33 @@
 # 进度
 
+## STATUS-111：扩展页从来没显示过升级提示（2026-11-30）
+
+用户连问两次：扩展升级提醒是不是摆设、为什么扩展页从没见过提示。
+
+查证分两层：
+
+- **检查与判定是好的**：按 Pi 的规则（STATUS-074 抄的）本机重跑一遍——4 个 npm 全最新、
+  pi-v2ex-quota 一致、pi-smart-compact 钉住跳过，**TokenEconomizer 有新版**（4a04fe4 → 747b801）。
+  后端 `PiUpdates` 的判定正确，快照也确实广播到前端（`app.updates`）。
+- **扩展页压根没接**：`renderExtensionsPage` 只渲染 kind / version / 「没装上」，没有「有新版」徽标、
+  没有钉住说明、页头没有检查入口；侧栏橙点的 DOM 和 `renderNavUpdate()` 一直在，但从未验证过它工作。
+  STATUS-076 定的「侧栏橙点 + 行内有新版」只落了主界面提示条，扩展页那半一直没做。
+
+补的：
+
+- `updateBySource()`：`app.updates.packages` 按 source 建索引，扩展页渲染用（两边共用同一份快照，
+  不各自查）。`case 'updates'` 到达时扩展页也重画。
+- 扩展页行内：「有新版 <远端提交>」徽标（`badge-update`，用 `--upd` 紫，只用于更新语义）；
+  钉住的行写「钉住，不检查更新」；没有快照时页头一行说明去哪查。
+- **`PiUpdates.CheckAsync` 成功路径加日志**：查完落一行「Pi 已是最新，扩展 N 个待更新（…），
+  M 个查询失败（…）」。之前成功静默失败也静默，无法区分「没更新」和「没查到」——这次排查的摩擦就是它。
+
+测试 `scripts/ui-tests/extensions-update.test.js`（无快照的说明、有新版徽标、钉住、橙点开关）。
+版本 0.5.22。
+
+**待用户定**：TokenEconomizer 要不要更（`pi update git:github.com/microsoft/TokenEconomizer`）。
+
+
 ## STATUS-110：别的对话压缩上下文，这边也弹「正在压缩」（2026-11-30）
 
 用户报：一个对话压缩上下文的时候，所有的对话都能看得到。

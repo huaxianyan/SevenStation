@@ -5225,6 +5225,18 @@ function requestSkills() {
 
 /* -------------------------------- 扩展 -------------------------------- */
 
+/**
+ * 更新快照按 source 建索引。快照是 Core 每 6 小时查一次的（或手动点「检查更新」），
+ * 扩展页不自己发检查：两边共用同一份结果，看到的是同一个事实。
+ */
+function updateBySource() {
+  const map = new Map();
+  for (const item of (app.updates && app.updates.packages) || []) {
+    if (item.source) map.set(item.source, item);
+  }
+  return map;
+}
+
 function renderExtensionsPage() {
   const data = app.extensions;
   const refresh = makeRefreshButton('刷新', () => {
@@ -5232,11 +5244,13 @@ function renderExtensionsPage() {
     requestExtensions();
   });
 
-  el.pageInner.appendChild(makePageHead(
-    '扩展',
-    data ? '' : '正在读扩展清单…',
-    refresh,
-  ));
+  const updateData = app.updates;
+  const note = data
+    ? (updateData && updateData.checkedAt
+      ? ''
+      : '还没检查过更新。设置页 → 运行时 → 检查更新，或等 Core 自动检查（每 6 小时一次）。')
+    : '正在读扩展清单…';
+  el.pageInner.appendChild(makePageHead('扩展', note, refresh));
 
   if (!data) return;
 
@@ -5250,6 +5264,7 @@ function renderExtensionsPage() {
     const list = document.createElement('div');
     list.className = 'item-list';
 
+    const updatesBySource = updateBySource();
     data.packages.forEach((item) => {
       const row = document.createElement('div');
       row.className = 'item-row';
@@ -5263,6 +5278,12 @@ function renderExtensionsPage() {
       top.appendChild(makeBadge(item.kind, 'soft'));
       if (item.version) top.appendChild(makeBadge(item.version, 'plain'));
       if (!item.installed) top.appendChild(makeBadge('没装上', 'warn'));
+      const update = updatesBySource.get(item.source);
+      if (update && update.hasUpdate) {
+        top.appendChild(makeBadge('有新版' + (update.latest ? ' ' + update.latest : ''), 'update'));
+      } else if (update && update.pinned) {
+        top.appendChild(makeBadge('钉住，不检查更新', 'plain'));
+      }
       row.appendChild(top);
 
       const where = document.createElement('span');
@@ -6782,7 +6803,8 @@ function dispatch(message) {
       app.updates = message;
       renderUpdateStrip();
       renderNavUpdate();
-      if (app.view === 'settings') renderPage('settings');
+      // 扩展页也画更新状态（行内徽标）：快照到了就跟着重画，别让人手动刷新。
+      if (app.view === 'settings' || app.view === 'extensions') renderPage(app.view);
       break;
 
     case 'extensions':
