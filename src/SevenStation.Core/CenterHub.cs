@@ -2839,7 +2839,19 @@ public sealed class CenterHub
 
         foreach (var entry in entries)
         {
-            await entry.Session.DisposeAsync();
+            // 每个会话最多等 3 秒：Pi 不理人时服务要能退出，不能让 SCM 等到超时强杀
+            // （.NET 的服务宿主在 StopAsync 被取消时会抛 OperationCanceledException，整个进程当作崩溃退掉，
+            // 之后 SCM 不会再自动拉起——用户那边就成了「重启后起不来」）。
+            try
+            {
+                var dispose = entry.Session.DisposeAsync().AsTask();
+                await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(3)));
+                await dispose; // 没抛就等它正常结束；超时时由 catch 兜住
+            }
+            catch (Exception error)
+            {
+                Log.Write($"关闭会话 {entry.Conversation.Id} 时出错：{error.Message}");
+            }
         }
 
         TerminalSession[] terminals;

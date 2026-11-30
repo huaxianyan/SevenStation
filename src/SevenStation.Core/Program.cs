@@ -66,6 +66,10 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 });
 // 被 SCM 拉起时换成服务宿主；Seven Station Control 直接跑时什么也不做。
 builder.Host.UseWindowsService();
+// 服务宿主默认给 StopAsync 30 秒，超时就把进程当崩溃退（OperationCanceledException），
+// SCM 那边记一次失败。这里放宽到 2 分钟：下面 ShutdownAsync 自己有 8 秒上限，正常远用不到；
+// 万一真卡住，宁可多等一会儿也别让服务「重启后起不来」。
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromMinutes(2));
 builder.WebHost.UseUrls(listen);
 // 日志写自己的文件，Seven Station Control 只留启动那几行，免得被 ASP.NET 默认日志淹掉。
 builder.Logging.ClearProviders();
@@ -187,10 +191,13 @@ app.MapGet("/health", () => Results.Json(new
 app.Lifetime.ApplicationStopping.Register(() =>
 {
     // 收尾要有上限：Pi 子进程或哪条连接不理人时，不能让服务卡在「停止中」等 SCM 强杀。
+    // 但这个上限必须比宿主自己的停止超时短：.NET 的服务宿主 StopAsync 被取消时会抛
+    // OperationCanceledException 把整个进程当崩溃退掉，SCM 记一次失败后可能不再自动拉起
+    // （2026-11-30 就是这么「重启后起不来」的）。
     var shutdown = hub.ShutdownAsync();
-    if (!shutdown.Wait(TimeSpan.FromSeconds(10)))
+    if (!shutdown.Wait(TimeSpan.FromSeconds(8)))
     {
-        Log.Write("收尾超过 10 秒，先退出去");
+        Log.Write("收尾超过 8 秒，先退出去");
     }
 
     store.Dispose();
