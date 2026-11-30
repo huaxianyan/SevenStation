@@ -1,5 +1,35 @@
 # 进度
 
+## STATUS-107：在 magpie 里加了模型，Seven Station 刷新没反应（2026-11-30）
+
+用户在 magpie 里配了新模型，按刷新没看到，于是去重启核心——接着就撞上 STATUS-106 那个「起不来」。
+
+查证（证据都在 Pi 1.7.0 的源码里）：
+
+- Pi 的 RPC 模式**没有 `reload` / `refresh` 命令**，`get_available_models` 只回 `getAvailableSnapshot()`——
+  子进程启动时读进内存的那份 `models.json`（`createAgentSessionServices` 里唯一一次 `refresh`），之后**不重读、不监听文件**。
+- `~/.pi/agent/models.json` 的修改时间是 **13:31:56**，用户刷新在那之前：magpie 还没把新模型写进去。
+  magpie 的 `/v1/models` 现在回的 9 个与文件里一致，所以文件本身是对的，只是时间差。
+
+两层叠加：magpie 没写 → 写了旧子进程也不知道。第二层是 Seven Station 该管的。
+
+修法（`SendModelsAsync`）：
+
+- `force: true` 时把**这个对话**的 Pi 子进程重起一次再问（`DisposeAsync` → `EnsureLive` → `ApplyStoredSettingsAsync`），
+  别的对话不受影响；正在跑的对话上面「忙时回缓存」那一段已经拦住了，到不了这里。
+- 刷完清单与刷新前一字不差时回一条 notice：「清单和上次一样。模型是在 magpie 里配的话，要等它写进 Pi 的 models.json 才会出现在这里。」
+  别让人反复点。
+
+探针 `work/smoke/models-refresh-probe.ps1` + `models-probe.mjs`：临时 home + 非 8787 端口 + **`PI_CODING_AGENT_DIR`
+指到临时目录**（Pi 只认这个变量；`PI_AGENT_DIR` 是我们自己找安装目录用的），往临时 `models.json` 里加一个 provider
+再强制刷新。结果：不强制 19 个旧的，强制后 20 个含新模型，PASS。
+
+**顺带看到的**：探针里 Pi 子进程起了 3 秒自己退（code=0）、会话文件没生成，Core 又起了一次。生产日志里没出现过，
+先记着不追——`EnsureLive` 里「起了就当成功」是个脆弱点。
+
+版本 0.5.18（与 STATUS-106 同包）。
+
+
 ## STATUS-106：重启后服务起不来（2026-11-30）
 
 用户点「重启」后服务停了起不来，手动起也不行。

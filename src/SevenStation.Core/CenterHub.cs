@@ -2708,6 +2708,29 @@ public sealed class CenterHub
             return;
         }
 
+        // Pi 的 RPC 模式没有 reload/refresh 命令，get_available_models 只回进程启动时读进内存的那份
+        // models.json，之后文件变了也不重读（没有文件监听）。所以强制刷新必须把这个对话的子进程
+        // 重起一次，否则永远拿到旧清单。只有这个对话的进程会重起，别的对话不受影响；
+        // 正在跑的对话上面已经拦住了，到不了这里。
+        if (force)
+        {
+            try
+            {
+                lock (_gate)
+                {
+                    _live.Remove(id);
+                }
+
+                await live.Session.DisposeAsync();
+                live = EnsureLive(RequireConversation(id));
+                await ApplyStoredSettingsAsync(live);
+            }
+            catch (Exception error)
+            {
+                Log.Write($"重起子进程取模型清单失败（{id}）：{error.Message}");
+            }
+        }
+
         JsonObject? modelData = null;
         JsonObject? levelData = null;
         try
@@ -2733,6 +2756,18 @@ public sealed class CenterHub
 
         if (modelData is not null && levelData is not null)
         {
+            // 强制刷新回来还是老样子：不是我们没重取，是 Pi 的 models.json 没变——
+            // 那份文件由 magpie（或用户自己）维护，Pi 不会去问 provider 要清单。说清楚，别让人反复点。
+            if (force && cachedModels is not null && modelData.ToJsonString() == cachedModels.ToJsonString())
+            {
+                sender.Send(new JsonObject
+                {
+                    ["type"] = "notice",
+                    ["kind"] = "info",
+                    ["text"] = "清单和上次一样。模型是在 magpie 里配的话，要等它写进 Pi 的 models.json 才会出现在这里。",
+                });
+            }
+
             _store.SetSetting("models", modelData.ToJsonString());
             _store.SetSetting("thinkingLevels", levelData.ToJsonString());
             _store.SetSetting("modelsAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
