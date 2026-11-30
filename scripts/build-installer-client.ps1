@@ -48,6 +48,7 @@ New-Item -ItemType Directory -Force -Path $dist | Out-Null
 $msiDir = Join-Path $root "work/msi"
 New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
 $license = Join-Path $root "installer/license.rtf"
+$assets = Join-Path $root "installer/assets"
 $name = "SevenStation-win-x64-$version"
 $msi = Join-Path $msiDir "$name.msi"
 Remove-Item $msi -Force -ErrorAction SilentlyContinue
@@ -78,7 +79,7 @@ Push-Location (Split-Path -Parent $installer)
 try {
     & $wix build Bundle.wxs -arch x64 -o $setupExe `
         -ext WixToolset.BootstrapperApplications.wixext `
-        -d "Version=$version" -d "IconFile=$root/src/SevenStation.Desktop/icons/icon.ico" -d "MsiPath=$msi"
+        -d "Version=$version" -d "IconFile=$root/src/SevenStation.Desktop/icons/icon.ico" -d "MsiPath=$msi" -d "AssetsDir=$assets"
     if ($LASTEXITCODE -ne 0) { throw "打 exe 失败" }
 } finally {
     Pop-Location

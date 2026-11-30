@@ -110,7 +110,7 @@ Push-Location (Split-Path -Parent $installer)
 try {
     & $wix build Bundle.wxs -arch x64 -o $setupExe `
         -ext WixToolset.BootstrapperApplications.wixext `
-        -d "Version=$version" -d "IconFile=$iconFile" -d "MsiPath=$msi"
+        -d "Version=$version" -d "IconFile=$iconFile" -d "MsiPath=$msi" -d "AssetsDir=$assets"
     if ($LASTEXITCODE -ne 0) { throw "打 exe 失败" }
 } finally {
     Pop-Location
