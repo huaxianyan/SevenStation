@@ -20,6 +20,18 @@ const { window } = boot(`
   window.__toasts = () => Array.from(document.querySelectorAll('.toast')).map((n) => n.textContent);
   window.__sentList = () => window.__sent;
   window.__currentKey = () => app.currentKey;
+  window.__switch = (key) => openSession({ id: key, cwd: 'E:/Dev/SevenStation' });
+  // 只看压缩卡：dismissToast 依赖动画 onfinish，jsdom 里永不触发，旧的已消失卡片会赖在 DOM 上。
+  window.__toastVisible = () => {
+    const t = Array.from(document.querySelectorAll('.toast')).find((n) =>
+      n.textContent.includes('正在压缩') && !n.dataset.leaving);
+    return Boolean(t) && !t.hidden;
+  };
+  window.__toastHidden = () => {
+    const t = Array.from(document.querySelectorAll('.toast')).find((n) =>
+      n.textContent.includes('正在压缩') && !n.dataset.leaving);
+    return Boolean(t) && t.hidden;
+  };
   window.__compactBtn = () => {
     const b = document.getElementById('compactBtn');
     if (b) b.click();
@@ -64,5 +76,19 @@ ok(stats.some((m) => m.key === 'c-a'), '刷新了 A 的用量');
 window.__fire('c-a', 'compaction_start');
 window.__fire('c-a', 'compaction_end');
 ok(window.__toasts().some((t) => t.includes('上下文已压缩')), '自动压缩结束时也有提示');
+
+
+// 6. 切换对话时卡片跟着走：切到 B 藏起来，切回 A 还在（压缩没结束），B 结束时把藏着的那张收走
+window.__fire('c-a', 'compaction_start');
+ok(window.__toastVisible(), 'A 压缩时卡片可见');
+window.__switch('c-b');
+ok(window.__toastHidden(), '切到 B 后 A 的卡片藏起来');
+window.__switch('c-a');
+ok(window.__toastVisible(), '切回 A 卡片又显出来（压缩还在进行）');
+window.__switch('c-b');
+window.__fire('c-a', 'compaction_end');
+ok(!window.__toastVisible() && !window.__toastHidden(), '后台压缩结束时卡片收走（标记 leaving）');
+window.__switch('c-a');
+ok(!window.__toastVisible() && !window.__toastHidden(), '切回 A 也没有残留卡片');
 
 done();

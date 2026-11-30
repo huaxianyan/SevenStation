@@ -3394,6 +3394,7 @@ function openSession(conversation) {
     requestGitStatus();
     renderComposerState();
     renderSessionList();
+    syncCompactionToasts();
     return;
   }
 
@@ -5224,6 +5225,16 @@ function requestSkills() {
 }
 
 /* -------------------------------- 扩展 -------------------------------- */
+
+/**
+ * 压缩卡片跟着当前对话走：卡片是全局 DOM，切到别的对话还挂着，
+ * 看起来就像那个对话也在压缩。切走就藏，切回来（压缩还没结束的话）再显。
+ */
+function syncCompactionToasts() {
+  for (const [key, handle] of Object.entries(app.compactionToasts)) {
+    handle.node.hidden = key !== app.currentKey;
+  }
+}
 
 /**
  * 更新快照按 source 建索引。快照是 Core 每 6 小时查一次的（或手动点「检查更新」），
@@ -7080,6 +7091,7 @@ function onSessionState(message) {
   app.currentKey = key;
   restoreDraft(key);
   app.activeCwd = cwd;
+  syncCompactionToasts();
   pendingCwd = '';
   app.pendingCwd = '';
 
@@ -7415,7 +7427,9 @@ function onEvent(key, event) {
       // 也可能是 Pi 自己触发的自动压缩，这时没有点击过按钮。
       // 只在压缩的那个对话里提示：别的对话弹这个只会让人以为是自己的上下文在压缩。
       if (key === app.currentKey && !app.compactionToasts[key]) {
-        app.compactionToasts[key] = statusToast('正在压缩上下文');
+        const handle = statusToast('正在压缩上下文');
+        handle.node.hidden = false;
+        app.compactionToasts[key] = handle;
       }
       break;
 
@@ -7425,6 +7439,7 @@ function onEvent(key, event) {
       // 正看着它压缩：卡片翻成结果就行，不用再弹一张。
       if (running && key === app.currentKey) running.update('上下文已压缩');
       else if (key === app.currentKey) toast('上下文已压缩');
+      else if (running) running.remove(); // 后台结束：卡片是藏着的那张，直接收走。
       send({ type: 'refresh_stats', key });
       break;
     }
