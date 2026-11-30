@@ -278,7 +278,6 @@ const el = {
   main: document.querySelector('.main'),
   crumbSep: document.getElementById('crumbSep'),
   sessionTitle: document.getElementById('sessionTitle'),
-  renameBtn: document.getElementById('renameBtn'),
   sessionCwd: document.getElementById('sessionCwd'),
   thread: document.getElementById('thread'),
   threadInner: document.getElementById('threadInner'),
@@ -1023,6 +1022,10 @@ function renderSessionList() {
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
         openSession(conversation);
+      });
+      open.addEventListener('contextmenu', (event) => {
+        event.preventDefault();
+        showSessionMenu(event.clientX, event.clientY, conversation);
       });
 
       // 删除键跟「几分钟前」占同一个位置：悬浮时时间淡出，换成这个圆角图标键。
@@ -2462,7 +2465,6 @@ function renderHeader() {
     el.thinkingSelect.hidden = true;
     el.compactBtn.hidden = true;
     el.ctxUsage.hidden = true;
-    el.renameBtn.hidden = true;
     el.exportBtn.hidden = true;
     el.terminalBtn.hidden = true;
     el.filesBtn.hidden = true;
@@ -2505,7 +2507,6 @@ function renderHeader() {
   }
 
   el.compactBtn.hidden = false;
-  el.renameBtn.hidden = false;
   el.exportBtn.hidden = false;
   el.terminalBtn.hidden = false;
   el.filesBtn.hidden = false;
@@ -5344,13 +5345,12 @@ el.emptyNewBtn.addEventListener('click', () => {
   switchView('chat');
   newSession();
 });
-el.renameBtn.addEventListener('click', renameConversation);
-el.sessionTitle.addEventListener('dblclick', renameConversation);
-
-function renameConversation() {
+el.sessionTitle.addEventListener('dblclick', () => {
   const session = current();
-  if (!session) return;
+  if (session) renameConversation(session);
+});
 
+function renameConversation(session) {
   closeModal();
   const card = document.createElement('div');
   card.className = 'modal';
@@ -6408,6 +6408,106 @@ function showPathMenu(x, y, path) {
   pathMenu = node;
 }
 
+/**
+ * 侧栏对话项的右键菜单：「刷新」让这个对话的 Pi 重读 agents / skills / prompts / 扩展
+ * （改完 AGENTS.md 或某个 skill 不用重启 Core），「重命名对话」从右上角挪到这里。
+ */
+let sessionMenu = null;
+
+function closeSessionMenu() {
+  if (!sessionMenu) return;
+  sessionMenu.remove();
+  sessionMenu = null;
+}
+
+function showSessionMenu(x, y, conversation) {
+  closeSessionMenu();
+  const node = document.createElement('div');
+  node.className = 'ctx-menu';
+  node.setAttribute('role', 'menu');
+
+  const addItem = (label, run) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ctx-item';
+    button.setAttribute('role', 'menuitem');
+    button.textContent = label;
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      closeSessionMenu();
+      run();
+    });
+    node.appendChild(button);
+  };
+
+  const entry = app.byKey.get(conversation.id);
+  addItem('刷新', () => {
+    send({ type: 'reload_session', key: conversation.id });
+    if (entry) toast('正在让「' + (conversation.title || '新对话') + '」重新加载…', 'info');
+  });
+  addItem('重命名对话', () => {
+    const session = entry || current();
+    if (session && session.key === conversation.id) {
+      renameConversation(session);
+      return;
+    }
+    // 右键的不是当前对话：只改库里的名字，不动界面上的标题。
+    askRenameById(conversation);
+  });
+
+  document.body.appendChild(node);
+  const box = node.getBoundingClientRect();
+  node.style.left = Math.max(8, Math.min(x, window.innerWidth - box.width - 8)) + 'px';
+  node.style.top = Math.max(8, Math.min(y, window.innerHeight - box.height - 8)) + 'px';
+  sessionMenu = node;
+}
+
+function askRenameById(conversation) {
+  closeModal();
+  const card = document.createElement('div');
+  card.className = 'modal';
+  const title = document.createElement('h3');
+  title.textContent = '给这个对话改个名字';
+  card.appendChild(title);
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.value = conversation.title || '';
+  card.appendChild(input);
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'ghost-btn';
+  cancel.textContent = '取消';
+  cancel.addEventListener('click', closeModal);
+  const save = document.createElement('button');
+  save.type = 'button';
+  save.className = 'primary-btn';
+  save.textContent = '保存';
+  const commit = () => {
+    const next = input.value.trim();
+    if (!next) {
+      toast('名字不能是空的', 'warning');
+      return;
+    }
+    closeModal();
+    send({ type: 'rename_conversation', id: conversation.id, title: next });
+  };
+  save.addEventListener('click', commit);
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') commit();
+  });
+  actions.append(cancel, save);
+  card.appendChild(actions);
+  el.modal.innerHTML = '';
+  el.modal.appendChild(card);
+  el.modal.hidden = false;
+  setTimeout(() => {
+    input.focus();
+    input.select();
+  }, 0);
+}
+
 document.addEventListener('contextmenu', (event) => {
   const link = event.target.closest('.link-path');
   if (!link || !link.dataset.path) return;
@@ -6417,15 +6517,28 @@ document.addEventListener('contextmenu', (event) => {
   showPathMenu(event.clientX, event.clientY, link.dataset.path);
 });
 
-document.addEventListener('click', () => closePathMenu());
-document.addEventListener('scroll', () => closePathMenu(), true);
-window.addEventListener('resize', () => closePathMenu());
-window.addEventListener('blur', () => closePathMenu());
+document.addEventListener('click', () => {
+  closePathMenu();
+  closeSessionMenu();
+});
+document.addEventListener('scroll', () => {
+  closePathMenu();
+  closeSessionMenu();
+}, true);
+window.addEventListener('resize', () => {
+  closePathMenu();
+  closeSessionMenu();
+});
+window.addEventListener('blur', () => {
+  closePathMenu();
+  closeSessionMenu();
+});
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && pathMenu) {
-    closePathMenu();
-    event.stopPropagation();
-  }
+  if (event.key !== 'Escape') return;
+  const had = pathMenu || sessionMenu;
+  closePathMenu();
+  closeSessionMenu();
+  if (had) event.stopPropagation();
 }, true);
 
 /* 图片可以直接粘、也可以拖进窗口 */

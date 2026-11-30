@@ -220,6 +220,10 @@ public sealed class CenterHub
                     await SimpleAsync(Require(key, "对话标识"), "compact");
                     break;
 
+                case "reload_session":
+                    await ReloadSessionAsync(Require(key, "对话标识"), sender);
+                    break;
+
                 case "set_model":
                     await SetModelAsync(Require(key, "对话标识"), message, sender);
                     break;
@@ -2447,6 +2451,57 @@ public sealed class CenterHub
         catch (Exception error)
         {
             Log.Write($"送出排队消息失败 {live.Conversation.Id}：{error.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 让某个对话重读 agents / skills / prompts / 扩展。Pi 的 RPC 没有 reload 命令，只有扩展上下文里有
+    /// <c>ctx.reload()</c>，所以由我们注进去的 guard 扩展注册一条 <c>/reload</c> 命令，这里用 prompt 触发它。
+    /// 正在跑的对话不动：半路重载会把这一轮的扩展运行时拆掉。
+    /// </summary>
+    private async Task ReloadSessionAsync(string id, CenterConnection sender)
+    {
+        var live = EnsureLive(RequireConversation(id));
+        if (live.Streaming)
+        {
+            sender.Send(new JsonObject
+            {
+                ["type"] = "notice",
+                ["kind"] = "info",
+                ["text"] = "这个对话还在工作，等它结束再重新加载。",
+            });
+            return;
+        }
+
+        try
+        {
+            // 用 prompt 命令本身的 response 等：中间不会来 agent_start / message_end，
+            // 所以不会把 /reload 当用户消息存进库，也不会触发「开始工作」。
+            await live.Session.SendAsync(
+                new JsonObject { ["type"] = "prompt", ["message"] = "/reload" },
+                TimeSpan.FromSeconds(30));
+            // 命令清单是按 cwd 缓存的（Pi 的 / 命令和 skill:xxx 都在里面），Pi 那边重读了，
+            // 我们这份缓存也得跟着清，不然斜杠菜单里还是老清单。
+            var conversation = RequireConversation(id);
+            _store.SetSetting("commands:" + conversation.Cwd.ToLowerInvariant(), string.Empty);
+            Log.Write($"对话 {id} 重新加载了 agents / skills / prompts / 扩展");
+            sender.Send(new JsonObject
+            {
+                ["type"] = "notice",
+                ["key"] = id,
+                ["kind"] = "success",
+                ["text"] = "这个对话的 agents、skills、prompts 和扩展已经重新加载。",
+            });
+        }
+        catch (Exception error)
+        {
+            Log.Write($"对话 {id} 重新加载失败：{error.Message}");
+            sender.Send(new JsonObject
+            {
+                ["type"] = "notice",
+                ["kind"] = "warning",
+                ["text"] = "重新加载没成功：" + error.Message,
+            });
         }
     }
 

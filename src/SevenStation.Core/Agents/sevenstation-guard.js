@@ -115,4 +115,15 @@ export default function sevenStationGuard(pi) {
     const replaced = rewriteMessage(message, cwd);
     if (replaced) return { message: replaced };
   });
+
+  // Seven Station Core 从界面上让某个对话重读 agents / skills / prompts / 扩展：
+  // Pi 的 RPC 没有 reload 命令，只有扩展上下文里有 ctx.reload()，所以由这边注册一条命令，
+  // Core 用 prompt 发「/reload」进来触发。只能走公开钩子，不碰 Pi 的内部对象。
+  pi.registerCommand("reload", {
+    description: "重新加载 agents、skills、prompts 与扩展",
+    handler: async (_args, ctx) => {
+      await ctx.reload();
+      return { action: "reload" };
+    },
+  });
 }

@@ -1,5 +1,33 @@
 # 进度
 
+## STATUS-109：右键对话可以「刷新」（让这个对话重读 agents / skills / prompts / 扩展）（2026-11-30）
+
+用户问：中途改了 AGENTS.md 或某个 skill，怎么只让某个对话重新加载？——之前做不到：Pi 的 RPC 没有 reload 命令，
+这些只在子进程启动时读一次，只能重启 Core。
+
+Pi 留的口子是扩展上下文的 `ctx.reload()`（`types.d.ts:347`，「Reload extensions, skills, prompts, themes, and context files」）。
+所以：
+
+- `sevenstation-guard.js`（Core 用 `-e` 注进每个 Pi 的）注册一条 `/reload` 命令，handler 里 `await ctx.reload()`。
+  只走公开钩子，不碰 Pi 的内部对象。
+- Core 新命令 `reload_session`：空闲时用 RPC 的 `prompt` 发 `/reload`，等这条 prompt 的 response（30 秒）。
+  走 prompt 的好处：不会来 `agent_start` / `message_end`，所以不会把 `/reload` 当用户消息存进库、也不会触发「开始工作」。
+  正在跑的对话拒绝，回一条 notice。
+  成功后顺手清掉这个 cwd 的 `commands:<cwd>` 缓存——命令清单（斜杠命令 + skill:xxx）是按 cwd 缓存的，
+  不清的话斜杠菜单还是老清单。
+- 界面：**侧栏对话项右键菜单**，两项：「刷新」「重命名对话」。改名从右上角按钮挪进来（按钮删了，标题双击改名还留着）；
+  右键的不是当前对话也能改，只发 `rename_conversation`，不动界面上的标题。
+  菜单复用 `.ctx-menu` 样式，Esc / 滚动 / 失焦收起。
+
+验证：`work/smoke/reload-probe.ps1` + `reload-probe.mjs`（隔离 Core，`PI_CODING_AGENT_DIR` 指临时目录），
+往临时 skills 目录加一个 skill，右键刷新后 `list_commands` 从 43 变 44、含 `skill:probe-skill`。PASS。
+前端 `scripts/ui-tests/session-menu.test.js`（6 组）。
+
+**范围**：`ctx.reload()` 连 prompts、themes、扩展一起重读，不只 agents/skills——用户确认过这样就行。
+
+版本 0.5.20。
+
+
 ## STATUS-108：刷新模型清单只重起了当前对话，别的对话还是旧清单；主动关进程被当成崩溃（2026-11-30）
 
 用户装 0.5.18 后：点刷新弹「Pi 运行时退出了（退出码 0）」，而且切到别的对话还是看不到新模型。
