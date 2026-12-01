@@ -1683,9 +1683,13 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
   let stuck = Boolean(saved && saved.stuck);
   let seen = saved ? saved.seen : rows.length;
 
+  // 内容不够一屏时没有「回到最新」可言：这时 body 不会产生 scroll 事件，
+  // stuck 一旦是 true 就再也纠正不回来，pill 变成一张点不掉的卡片。
+  const scrollable = () => body.scrollHeight - body.clientHeight > 1;
+
   const syncPill = () => {
     const fresh = rows.length - seen;
-    pill.hidden = !stuck;
+    pill.hidden = !stuck || !scrollable();
     pill.querySelector('.work-latest-count').textContent = stuck && fresh > 0 ? fresh + ' 条' : '';
     scroll.classList.toggle('is-scrolled', stuck);
   };
@@ -1720,6 +1724,12 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
 
   // 首帧：上次翻上去就回到原位，否则贴底。
   requestAnimationFrame(() => {
+    if (!scrollable()) {
+      // 上回翻上去过，但那之后内容变短了：状态跟着作废，别留一张点不掉的 pill。
+      stuck = false;
+      seen = rows.length;
+      save();
+    }
     body.scrollTop = stuck ? Number(saved && saved.top) || 0 : body.scrollHeight;
     syncPill();
   });
