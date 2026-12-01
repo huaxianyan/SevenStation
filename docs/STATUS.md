@@ -1,5 +1,28 @@
 # 进度
 
+## STATUS-115：「回到最新」拉到底也不消失（2026-12-02）
+
+用户报：过程区翻上去之后浮出的「回到最新」，即使拉到底也还在，得点一下才收。
+
+**根因不在滚动判定本身**。先在 jsdom 里补尺寸 mock 验了一遍逻辑（翻上去显示、拉到底隐藏），
+完全正确；再用 CDP 在真浏览器里跑真实 `app.js`，也对。问题在**内容不足一屏**的那条路上：
+
+- `stuck`（用户往上翻过）按对话存在 `workScroll` 里，重画后恢复；
+- 内容不足一屏时 `work-body` 没有滚动条，**`scroll` 事件永远不会触发**，
+  所以 `stuck` 再也回不到 false，pill 就一直挂着——点一下才被清掉，正好对上用户描述。
+
+修法：`syncPill()` 与首帧 `requestAnimationFrame` 都先看「实际能不能滚」
+（`scrollHeight - clientHeight > 1`）；不能滚就不显示 pill，并把 `stuck` 复位、顺手存回去，
+这样以后内容再变长也不会自己冒出来。
+
+测试 `work-latest-pill.test.js`（能滚时显示/消失、不能滚时不显示、复位后不冒出来）。
+真浏览器验证用 `build-scroll-probe.mjs` 生成跑真实 `app.js` 的页面 + CDP 驱动（`work/pr-panel/cdp-*.mjs`）。
+
+**顺带记下的坑**：用 `String.prototype.replace` 拼 HTML 时，替换串里的 `$'`、`$&`、`` $` ``
+会被当成替换模式解析，把代码内容破坏掉（表现为莫名其妙的 SyntaxError）。
+给模板字符串做替换必须传函数：`.replace('</body>', () => html)`。
+
+
 ## STATUS-114：过程区「展开样式」补丁合入（2026-12-02）
 
 外部开发者按 `docs/work-panel-collapse.md` 的交接做了过程区的一种可选呈现方式，用户收到的
