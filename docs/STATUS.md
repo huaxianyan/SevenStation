@@ -1,5 +1,32 @@
 # 进度
 
+## STATUS-114：过程区「展开样式」补丁合入（2026-12-02）
+
+外部开发者按 `docs/work-panel-collapse.md` 的交接做了过程区的一种可选呈现方式，用户收到的
+`过程区展开样式.zip` 里是 patch + 完整文件 + 说明。评审后合入。
+
+**补丁本身**（基于 `b2d22ab`，干净应用）
+
+- `prefs.workFlat` 开关（localStorage `sevenstation.workFlat`），设置 → 外观 → 过程区，默认折叠。
+- 展开样式：思考全文斜体铺开、工具内容在行头下、跑完当场收起、无外层滚动框（代码块各自限高 60vh）。
+- 只加分支与新函数，折叠样式原有逻辑一行没动；测试 40 + 9 条。
+
+**合入后补的**：统一规则「**展开的步骤不显示摘要，收起的才显示**」。
+原实现让思考重复显示两遍（行头摘要 + 下面全文）。这条做在 CSS 里——
+`.st-item.st-flat:not(.is-collapsed) .st-sum { display: none; }`——
+思考、正在跑的步骤、以及以后新增的步骤种类都自动符合，不用逐个特判。
+新增 `work-flat-summary.test.js` 守住规则与 `is-collapsed` 的切换。
+
+**接受的取舍**：展开样式主动打破了「过程区只能有一个滚动框」这条不变量（用户 2026-12-02 确认接受）。
+作用域限定 `.work.is-flat`，折叠样式不受影响。
+
+**评审时记下的、与本补丁无关的老问题**：`work-latest`（「回到最新」）拉到底后仍不消失，
+得点一下才收。用户说后面再修。
+
+工具：`scripts/ui-tests/export-work-preview.js` 走真实渲染路径导出两种样式的静态页
+（`work/pr-panel/preview-*.html`），再用 headless Edge 截图对比——审过程区这种纯前端改动时比读代码直观。
+
+
 ## STATUS-113：Android 阶段 0 开工——工程骨架、配对页、WebView（2026-12-02）
 
 按 `docs/research/android-plan-2026-11.md` 的落地顺序，第 3 步「Android 阶段 0」开工。
