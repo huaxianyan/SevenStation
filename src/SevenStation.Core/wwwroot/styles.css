@@ -1826,6 +1826,87 @@ button { cursor: pointer; }
 
 .work.is-collapsed .work-body { display: none; }
 
+/* ── 过程区展开样式（prefs.workFlat）：思考与工具内容直接铺开，
+   不套摘要行 + 详情面板；代码框是唯一嵌套层，限高内滚。 ── */
+.work.is-flat .work-body {
+  max-height: none;
+  overflow-y: visible;
+  padding: 0 0 10px;
+}
+
+/* 步骤之间留一点空，行头不再当按钮。 */
+.st-item.st-flat { margin: 2px 0 10px; }
+.st-item.st-flat:last-child { margin-bottom: 0; }
+
+.st-item.st-flat .st-row {
+  cursor: pointer;
+  padding: 4px 8px;
+}
+.st-item.st-flat .st-row:hover { background: var(--active); }
+.st-item.st-flat.is-collapsed { margin-bottom: 4px; }
+
+/* 行尾的「详情」悬停标签不要了。 */
+.st-item.st-flat .st-open { display: none; }
+
+/* 收起的步骤只留行头，行尾一个向右箭头示意可展开（与折叠头同一语言）。 */
+.st-item.st-flat .st-row::after {
+  content: '▾';
+  flex: none;
+  color: var(--text-faint);
+  font-size: calc(11px * var(--fs-body));
+}
+.st-item.st-flat.is-collapsed .st-row::after { content: '▸'; }
+.st-item.st-flat.is-collapsed { margin-bottom: 4px; }
+
+/* 思考：正文式文本区，同字号稍浅色，斜体，不进框。 */
+.st-flat-think {
+  margin: 2px 0 0 24px;
+  padding: 0;
+  font-family: var(--font);
+  font-size: calc(14px * var(--fs-body));
+  line-height: 1.75;
+  color: var(--text-dim);
+  font-style: italic;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 工具内容：行头下面的代码框，唯一嵌套层，限高内滚。
+   框体与折叠样式的 .st-more-code 同语言：--card 底 + 内描边 + 圆角，
+   这样命令/输出一眼能看出是「内容块」而不是正文。 */
+.st-flat-block {
+  margin: 4px 0 0 24px;
+  max-height: 60vh;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* 展开样式下的字号：与对话正文一致（折叠样式用的是 --fs-work）。
+   行头沿用过程区图标的 13px，但字色随正文；标签、代码块内文字用正文号。 */
+.st-item.st-flat .st-name { font-size: calc(13.5px * var(--fs-body)); color: var(--text-dim); }
+/* 展开的行头不带摘要：内容已经在下面铺开了，再摘一遍就是重复。
+   收起时（内容块隐藏）才需要摘要来交代这条在干什么。 */
+.st-item.st-flat:not(.is-collapsed) .st-sum { display: none; }
+.st-item.st-flat .st-sum { font-size: calc(13px * var(--fs-body)); }
+.st-item.st-flat .st-sum.mono { font-size: calc(12.5px * var(--fs-body)); }
+.st-item.st-flat .st-state { font-size: calc(13px * var(--fs-body)); }
+.st-flat-block .st-label { font-size: calc(12px * var(--fs-body)); }
+.st-flat-block .st-code {
+  font-size: calc(12.5px * var(--fs-body));
+  line-height: 1.6;
+}
+
+/* 框内已有底色，代码段不再各自带背景；label 与内容之间留一点空。 */
+.st-flat-block .st-label { margin-bottom: 4px; }
+.st-flat-block .st-code { margin-bottom: 8px; }
+.st-flat-block .st-code:last-child { margin-bottom: 0; }
+
+/* 思考不折叠：折叠头收起时它跟兄弟节点一起隐藏，自己没有独立折叠态。 */
+
 .completions {
   margin-bottom: 8px;
   background: var(--card);

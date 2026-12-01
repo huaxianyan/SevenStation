@@ -8,11 +8,14 @@
  * ------------------------------------------------------------------ */
 
 /* 界面偏好：放本地，换设备不跟着走。 */
-const prefs = { interrupt: false, notifyDone: true };
+const prefs = { interrupt: false, notifyDone: true, workFlat: false };
 try {
   prefs.interrupt = localStorage.getItem('sevenstation.interruptCtrlEnter') === '1';
   // 只有明确存过「关」才关：没存过的（绝大多数）跑完就该被提醒。
   prefs.notifyDone = localStorage.getItem('sevenstation.notifyDone') !== '0';
+  // 过程区样式：true = 展开（思考常开、每条工具跑完单独收）；false = 折叠（上游默认，整段收）。
+  // 注意两种样式的差异不只是折叠方式：展开样式还统一了字号、思考排版与代码框。
+  prefs.workFlat = localStorage.getItem('sevenstation.workFlat') === '1';
 } catch {
   prefs.interrupt = false;
 }
@@ -21,6 +24,7 @@ function savePrefs() {
   try {
     localStorage.setItem('sevenstation.interruptCtrlEnter', prefs.interrupt ? '1' : '0');
     localStorage.setItem('sevenstation.notifyDone', prefs.notifyDone ? '1' : '0');
+    localStorage.setItem('sevenstation.workFlat', prefs.workFlat ? '1' : '0');
   } catch {
     /* 隐私模式下存不了，本次会话内生效就够。 */
   }
@@ -1185,12 +1189,16 @@ function turnNode(turn, session, isLast) {
 
   // 按出现顺序画：一段工作，一段正文，又一段工作……
   // 每一段有自己的折叠状态和滚动位置，键里带序号（同一轮可能有好几段工作）。
+  // 展开样式下整段不再自动收：跑完也保持展开（折叠头、单步折叠都在，收不收由人）。
   segments.forEach((segment, index) => {
     const live = streaming && index === segments.length - 1;
 
     if (segment.kind === 'work') {
       const since = live ? stampOf(segment.entries[0]) || (ask ? ask.ts : 0) : 0;
-      const wrap = workGroup(segment.entries, !live, turnMs, since, session, base + '#' + index);
+      const collapsed = prefs.workFlat ? false : !live;
+      const wrap = prefs.workFlat
+        ? flatWorkGroup(segment.entries, collapsed, turnMs, since, session, base + '#' + index)
+        : workGroup(segment.entries, collapsed, turnMs, since, session, base + '#' + index);
       wrap.dataset.seg = String(index);
       assistant.appendChild(wrap);
       return;
@@ -1475,6 +1483,151 @@ function groupWork(work) {
 }
 
 /** 展开一行的时候把别的收起来，同一块里只留一个开着的。 */
+/* ───────────────── 过程区展开样式（设置开关 prefs.workFlat） ───────────────── *
+ * 和上游默认的折叠样式并列的另一种过程区展现方式：
+ * - 折叠样式（上游默认）：每步一行摘要，点开看详情，整段跑完一起收起。
+ * - 展开样式（本文件）：思考全文常开、工具内容直接铺在行头下，每条跑完单独收起。
+ * 差异不只是折叠粒度——字号统一到正文、思考改用正文排版、代码框限高内滚都在这一版里。
+ * 「折叠」「展开」只是本实现的叫法，作为可选样式提交时命名可以另议。
+ */
+
+/** 展开样式的一个步骤：行头（图标 + 名称 + 参数摘要 + 状态）+ 内容直接铺在下面。 */
+function flatRowNode(row) {
+  const entry = row.entries[row.entries.length - 1];
+  const meta = stepMeta(entry);
+  const summary = stepSummaryText(entry);
+  const state = groupStateEntry(row.entries);
+
+  const item = document.createElement('div');
+  item.className = 'st-item st-flat';
+  item.dataset.step = String(entry.block?.id || '');
+  item.rowData = row;
+
+  const node = document.createElement('div');
+  node.className = 'st-row' + (row.kind === 'thinking' ? ' is-thinking' : '');
+  node.dataset.step = String(entry.block?.id || '');
+  node.dataset.lastStep = String(entry.block?.id || '');
+
+  node.innerHTML =
+    '<span class="st-icon">' + stepIcon(meta.icon) + '</span>' +
+    '<span class="st-name">' + escapeHtml(meta.label) + '</span>' +
+    '<span class="st-sum' + (summary.mono ? ' mono' : '') + '">' + escapeHtml(summary.text) + '</span>';
+
+  // 读写过的路径点一下在右侧文件面板打开。
+  const targetPath = entry.block?.args?.path || entry.block?.args?.file_path;
+  const sum = node.querySelector('.st-sum');
+  if (typeof targetPath === 'string' && targetPath && sum) {
+    sum.classList.add('is-link');
+    sum.title = '在文件面板里打开 ' + targetPath;
+    sum.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openPathInPanel(targetPath);
+    });
+  }
+
+  node.appendChild(stepStateNode(state));
+  item.appendChild(node);
+
+  // 每步自己可折叠：行头点击收起/展开内容块。
+  // 思考不自动折叠（防 AI 跑偏，要全程可见）；工具步骤在结束后自动收起——
+  // 大部分操作不需要回看，收起后过程区只剩行头，正在跑的那步和思考是铺开的。
+  // 手动展开/收起的优先级更高，状态记在会话里，重画后不丢。
+  node.setAttribute('role', 'button');
+  node.tabIndex = 0;
+  node.title = '点行头收起或展开这一步';
+
+  const body = document.createElement(row.kind === 'thinking' ? 'pre' : 'div');
+  if (row.kind === 'thinking') {
+    body.className = 'st-flat-think';
+    body.textContent = String(entry.block?.text || '');
+  } else {
+    body.className = 'st-flat-block';
+    appendSections(body, entry.block || {});
+  }
+  item.appendChild(body);
+
+  const stepId = String(entry.block?.id || '');
+  const manual = (() => {
+    const session = current();
+    if (!session) return null;
+    const ui = uiOf(session);
+    if (!ui.flatSteps) ui.flatSteps = new Map();
+    return ui.flatSteps.get(stepId);
+  })();
+
+  // 默认状态：思考展开；工具步骤跑完自动收，正在跑的保持铺开。
+  // 用户点过这一步（manual 里有记录）就完全以手动状态为准——
+  // 否则跑完的步骤被点开后，下一次重画又会被自动收回去，等于点了个寂寞。
+  const autoCollapsed = row.kind !== 'thinking' && entry.block?.done && !entry.block?.running;
+  const open = manual === undefined || manual === null ? !autoCollapsed : Boolean(manual);
+  node.classList.toggle('is-open', open);
+  item.classList.toggle('is-collapsed', !open);
+  body.hidden = !open;
+
+  node.addEventListener('click', () => {
+    const next = !node.classList.contains('is-open');
+    node.classList.toggle('is-open', next);
+    item.classList.toggle('is-collapsed', !next);
+    body.hidden = !next;
+    // 手动状态挂在会话上：整轮重画之后保持。记录的是点击后的开/关本身。
+    const session = current();
+    if (!session) return;
+    const ui = uiOf(session);
+    if (!ui.flatSteps) ui.flatSteps = new Map();
+    ui.flatSteps.set(stepId, next);
+  });
+
+  return item;
+}
+
+/** 展开样式的段：折叠头 + 直接铺开的步骤（没有内层滚动框）。 */
+function flatWorkGroup(work, collapsed, turnMs, since, session, turnKey) {
+  const wrap = document.createElement('div');
+  wrap.className = 'work is-flat';
+  wrap.dataset.key = turnKey || '';
+
+  const ui = session ? uiOf(session) : null;
+
+  const live = since > 0;
+  const first = stampOf(work[0]);
+  const tail = stampOf(work[work.length - 1]);
+  const span = first && tail && tail >= first ? tail - first : 0;
+  const totalMs = live
+    ? Date.now() - since
+    : span > 0
+      ? span
+      : work.reduce((sum, entry) => sum + (entry.block.durationMs || 0), 0) || turnMs || 0;
+
+  const head = document.createElement('button');
+  head.className = 'work-head';
+  if (live) {
+    head.dataset.since = String(since);
+    head.dataset.steps = String(work.length);
+  }
+  head.innerHTML =
+    '<span class="work-caret">▸</span>' +
+    '<span class="work-title">' + escapeHtml(workLabel(totalMs, work.length, live)) + '</span>';
+
+  const body = document.createElement('div');
+  body.className = 'work-body';
+  for (const entry of work) body.appendChild(flatRowNode({ kind: stepKindKey(entry), entries: [entry] }));
+
+  const setOpen = (value, silent) => {
+    wrap.classList.toggle('is-collapsed', !value);
+    body.hidden = !value;
+    head.querySelector('.work-caret').textContent = value ? '▾' : '▸';
+    if (!silent && ui && turnKey) ui.work.set(turnKey, value);
+  };
+
+  const stored = ui && turnKey ? ui.work.get(turnKey) : undefined;
+  setOpen(typeof stored === 'boolean' ? stored : !collapsed, true);
+  head.addEventListener('click', () => setOpen(wrap.classList.contains('is-collapsed')));
+
+  wrap.appendChild(head);
+  wrap.appendChild(body);
+  return wrap;
+}
+
 function workGroup(work, collapsed, turnMs, since, session, turnKey) {
   const wrap = document.createElement('div');
   wrap.className = 'work';
@@ -2309,6 +2462,33 @@ function updateLiveTurn(node, turn) {
   const body = wrap.querySelector('.work-body');
   if (!body) return false;
 
+  // 展开样式：一行一步（不合并），追加逻辑与折叠样式一致。
+  if (prefs.workFlat) {
+    const flatRows = last.entries.map((entry) => ({ kind: stepKindKey(entry), entries: [entry] }));
+
+    if (body.children.length !== flatRows.length) {
+      if (body.children.length > flatRows.length) {
+        body.innerHTML = '';
+        flatRows.forEach((row) => body.appendChild(flatRowNode(row)));
+      } else {
+        for (let index = body.children.length; index < flatRows.length; index++) {
+          body.appendChild(flatRowNode(flatRows[index]));
+        }
+      }
+      updateWorkHead(wrap, last.entries);
+      return true;
+    }
+
+    flatRows.forEach((row, index) => {
+      const node = body.children[index];
+      if (!node) return;
+      node.rowData = row;
+      updateFlatRow(node, row.entries[row.entries.length - 1], row);
+    });
+    updateWorkHead(wrap, last.entries);
+    return true;
+  }
+
   const rows = groupWork(last.entries);
 
   // 步骤数变了。多数情况是「又多了几步」——那就往后追加，
@@ -2342,6 +2522,56 @@ function updateLiveTurn(node, turn) {
   if (typeof wrap.follow === 'function') wrap.follow();
   updateWorkHead(wrap, last.entries);
   return true;
+}
+
+/** 展开样式的就地更新：行头摘要与状态，内容块直接换新（跑着的输出会一直长）。 */
+function updateFlatRow(item, entry, row) {
+  item.dataset.lastStep = String(entry.block?.id || '');
+
+  const summary = stepSummaryText(entry);
+  const sum = item.querySelector('.st-row .st-sum');
+  if (sum) {
+    sum.textContent = summary.text;
+    sum.classList.toggle('mono', summary.mono);
+  }
+
+  const state = item.querySelector('.st-row .st-state');
+  if (state) {
+    const next = stepStateNode(entry);
+    if (!sameState(state, next)) state.replaceWith(next);
+  }
+
+  // 这一步刚跑完：当场收起来，不用等下一次整轮重画。
+  // 思考不收（要一直能看见）；用户手动点过的以手动为准。
+  const stepId = String(entry.block?.id || '');
+  const justFinished = row.kind !== 'thinking' && entry.block?.done && !entry.block?.running;
+  const session = current();
+  const manual = session && session.ui && session.ui.flatSteps
+    ? session.ui.flatSteps.get(stepId)
+    : undefined;
+  const hasManual = manual !== undefined && manual !== null;
+
+  if (justFinished && !hasManual) {
+    const rowNode = item.querySelector('.st-row');
+    if (rowNode && rowNode.classList.contains('is-open')) {
+      rowNode.classList.remove('is-open');
+      item.classList.add('is-collapsed');
+    }
+  }
+
+  // 内容块整个换新：输出在长、参数变了都覆盖。思考块同理（跑着的思考一直在长）。
+  const block = item.querySelector(row.kind === 'thinking' ? '.st-flat-think' : '.st-flat-block');
+  if (!block) return;
+  if (row.kind === 'thinking') {
+    block.textContent = String(entry.block?.text || '');
+    return;
+  }
+  const fresh = document.createElement('div');
+  fresh.className = 'st-flat-block';
+  appendSections(fresh, entry.block || {});
+  block.replaceWith(fresh);
+  // 刚收起的这一步，内容块也跟着隐藏。
+  if (justFinished && !hasManual) fresh.hidden = true;
 }
 
 /** 工作段标题上那行「工作中 9 步 · 47 秒」跟着走。 */
@@ -4473,6 +4703,25 @@ function renderAppearanceCard() {
   block.appendChild(group('主题', seg));
   block.appendChild(group('配色', paletteRow));
   block.appendChild(group('用户气泡', bubbleRow));
+
+  // 过程区样式：两种并列的展现方式，只影响这台设备。
+  const flatSeg = document.createElement('div');
+  flatSeg.className = 'seg';
+  for (const option of [{ id: false, name: '折叠' }, { id: true, name: '展开' }]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = option.name;
+    button.classList.toggle('is-on', prefs.workFlat === option.id);
+    button.addEventListener('click', () => {
+      prefs.workFlat = option.id;
+      savePrefs();
+      // 重画当前对话才能生效。
+      renderThread();
+      card.replaceWith(renderAppearanceCard());
+    });
+    flatSeg.appendChild(button);
+  }
+  block.appendChild(group('过程区', flatSeg));
 
   card.appendChild(block);
   return card;
