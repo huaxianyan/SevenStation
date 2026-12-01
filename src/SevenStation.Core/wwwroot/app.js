@@ -8,7 +8,7 @@
  * ------------------------------------------------------------------ */
 
 /* 界面偏好：放本地，换设备不跟着走。 */
-const prefs = { interrupt: false, notifyDone: true, workFlat: false };
+const prefs = { interrupt: false, notifyDone: true, workFlat: false, thinkItalic: false };
 try {
   prefs.interrupt = localStorage.getItem('sevenstation.interruptCtrlEnter') === '1';
   // 只有明确存过「关」才关：没存过的（绝大多数）跑完就该被提醒。
@@ -16,6 +16,8 @@ try {
   // 过程区样式：true = 展开（思考常开、每条工具跑完单独收）；false = 折叠（上游默认，整段收）。
   // 注意两种样式的差异不只是折叠方式：展开样式还统一了字号、思考排版与代码框。
   prefs.workFlat = localStorage.getItem('sevenstation.workFlat') === '1';
+  // 展开样式下思考要不要用斜体，默认不用（大段中文斜体读着费劲）。
+  prefs.thinkItalic = localStorage.getItem('sevenstation.thinkItalic') === '1';
 } catch {
   prefs.interrupt = false;
 }
@@ -25,6 +27,7 @@ function savePrefs() {
     localStorage.setItem('sevenstation.interruptCtrlEnter', prefs.interrupt ? '1' : '0');
     localStorage.setItem('sevenstation.notifyDone', prefs.notifyDone ? '1' : '0');
     localStorage.setItem('sevenstation.workFlat', prefs.workFlat ? '1' : '0');
+    localStorage.setItem('sevenstation.thinkItalic', prefs.thinkItalic ? '1' : '0');
   } catch {
     /* 隐私模式下存不了，本次会话内生效就够。 */
   }
@@ -1538,7 +1541,7 @@ function flatRowNode(row) {
 
   const body = document.createElement(row.kind === 'thinking' ? 'pre' : 'div');
   if (row.kind === 'thinking') {
-    body.className = 'st-flat-think';
+    body.className = 'st-flat-think' + (prefs.thinkItalic ? ' is-italic' : '');
     body.textContent = String(entry.block?.text || '');
   } else {
     body.className = 'st-flat-block';
@@ -4732,6 +4735,44 @@ function renderAppearanceCard() {
     flatSeg.appendChild(button);
   }
   block.appendChild(group('过程区', flatSeg));
+
+  // 思考用不用斜体：只有展开样式下才有意义（折叠样式的思考在详情面板里，样式另算）。
+  if (prefs.workFlat) {
+    const row = document.createElement('div');
+    row.className = 'kv-row kv-row-toggle';
+    const left = document.createElement('div');
+    left.className = 'kv-toggle-text';
+    const label = document.createElement('span');
+    label.className = 'kv-toggle-label';
+    label.textContent = '思考用斜体';
+    const note = document.createElement('span');
+    note.className = 'kv-toggle-note';
+    note.textContent = '默认正体，斜体更适合长段阅读时自行打开';
+    left.appendChild(label);
+    left.appendChild(note);
+
+    const toggle = document.createElement('button');
+    toggle.className = 'switch' + (prefs.thinkItalic ? ' is-on' : '');
+    toggle.type = 'button';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-checked', prefs.thinkItalic ? 'true' : 'false');
+    toggle.setAttribute('aria-label', '思考用斜体');
+    const knob = document.createElement('span');
+    knob.className = 'switch-knob';
+    toggle.appendChild(knob);
+    toggle.addEventListener('click', () => {
+      prefs.thinkItalic = !prefs.thinkItalic;
+      savePrefs();
+      toggle.classList.toggle('is-on', prefs.thinkItalic);
+      toggle.setAttribute('aria-checked', prefs.thinkItalic ? 'true' : 'false');
+      // 重画当前对话才能生效。
+      renderThread();
+    });
+
+    row.appendChild(left);
+    row.appendChild(toggle);
+    block.appendChild(row);
+  }
 
   card.appendChild(block);
   return card;

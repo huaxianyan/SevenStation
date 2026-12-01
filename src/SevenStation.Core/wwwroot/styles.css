@@ -1840,6 +1840,8 @@ button { cursor: pointer; }
 
 .st-item.st-flat .st-row {
   cursor: pointer;
+  /* 内容与正文左对齐：内边距留在里面，靠负 margin 把 hover 背景撑出去。 */
+  margin: 0 -8px;
   padding: 4px 8px;
 }
 .st-item.st-flat .st-row:hover { background: var(--active); }
@@ -1858,9 +1860,9 @@ button { cursor: pointer; }
 .st-item.st-flat.is-collapsed .st-row::after { content: '▸'; }
 .st-item.st-flat.is-collapsed { margin-bottom: 4px; }
 
-/* 思考：正文式文本区，同字号稍浅色，斜体，不进框。 */
+/* 思考：正文式文本区，同字号稍浅色，不进框，左边缘与正文对齐。 */
 .st-flat-think {
-  margin: 2px 0 0 24px;
+  margin: 2px 0 0;
   padding: 0;
   font-family: var(--font);
   font-size: calc(14px * var(--fs-body));
@@ -1871,11 +1873,14 @@ button { cursor: pointer; }
   word-break: break-word;
 }
 
+/* 设置里的「思考用斜体」，只在展开样式下出现。 */
+.st-flat-think.is-italic { font-style: italic; }
+
 /* 工具内容：行头下面的代码框，唯一嵌套层，限高内滚。
    框体与折叠样式的 .st-more-code 同语言：--card 底 + 内描边 + 圆角，
    这样命令/输出一眼能看出是「内容块」而不是正文。 */
 .st-flat-block {
-  margin: 4px 0 0 24px;
+  margin: 4px 0 0;
   max-height: 60vh;
   overflow-y: auto;
   scrollbar-gutter: stable;
