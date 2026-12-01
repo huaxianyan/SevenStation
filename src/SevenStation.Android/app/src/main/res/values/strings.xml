@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Seven Station</string>
+
+    <string name="pair_title">连到 Seven Station Core</string>
+    <string name="pair_intro">在电脑上打开 Seven Station Control，点「添加设备」，然后扫码；也可以手动填地址和令牌。</string>
+    <string name="pair_scan">扫码</string>
+    <string name="pair_manual">手动填写</string>
+    <string name="pair_url_label">地址</string>
+    <string name="pair_token_label">令牌</string>
+    <string name="pair_connect">连接</string>
+    <string name="pair_cancel">取消</string>
+    <string name="pair_invalid">这个地址不能连：只接受本机或局域网地址。</string>
+    <string name="pair_empty">地址和令牌都要填。</string>
+    <string name="pair_saved">已连上，正在打开…</string>
+    <string name="pair_forget">断开这台电脑</string>
+</resources>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标的前景：一个 π。108dp 画布，内容收在中央 72dp 安全区内。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M36,43 L72,43"
+        android:strokeColor="#E8E6F0"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M49,43 L46,71"
+        android:strokeColor="#E8E6F0"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M62,43 L65,71"
+        android:strokeColor="#E8E6F0"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+</vector>

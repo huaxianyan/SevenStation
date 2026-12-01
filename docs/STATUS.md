@@ -1,5 +1,55 @@
 # 进度
 
+## STATUS-113：Android 阶段 0 开工——工程骨架、配对页、WebView（2026-12-02）
+
+按 `docs/research/android-plan-2026-11.md` 的落地顺序，第 3 步「Android 阶段 0」开工。
+前两步（Core 配对接口、Control 添加设备）早已完成；这次从零建 `src/SevenStation.Android/`。
+
+**规划与实际的两处偏差（已按实际做）**
+
+- 规划写的是配对码兑换（`/api/pair/new` + `redeem`）。实际落地的是 Control 直接 `POST /api/devices`
+  拿设备令牌，二维码内容就是一条完整地址 `http://<私网>:8787/?token=<令牌>`。所以手机端不需要兑换，
+  扫码/粘贴解析出 URL 直接加载。
+- 规划按 Android 16 / API 36 写。主力设备已升 **Android 17 / API 37**，按规范「targetSdk 跟随主力设备」
+  直接上 `compileSdk 37` / `targetSdk 37` / `minSdk 26`。
+
+**技术基线（2026-12-02 核对）**
+
+- AGP **9.1.1**（8.13 最多到 API 36.1，要 37 必须 9.x），Gradle **9.3.1**，build-tools 36.0.0，JDK 17。
+- AGP 9 的变化：**内置 Kotlin，不再 apply `org.jetbrains.kotlin.android`**（apply 了直接报错），
+  Compose 编译器插件仍要显式加；SDK 等级换成新 DSL `compileSdk { version = release(37) }`、
+  `minSdk { version = release(26) }`、`targetSdk { version = release(37) }`。
+- Compose BOM **2026.11.01**（material3 **1.5.0** 已稳定，`MaterialExpressiveTheme` 是公开 API；
+  技能里记的「1.4.0 稳定、Expressive 还是 internal」已过时）。主题走动态取色，API 31 以下回落基线配色。
+- 动效照 **PixelText** 的 `NavigationTransitions.kt`（DEFAULT 那套）：前景滑入/滑出 300ms、
+  背景走 1/4 距离 + 260ms、缩放 0.96↔0.92↔0.90、淡化各 90ms（退出延后 120 / 返回延后 210）。参数在 `NavMotion.kt`。
+
+**这一轮做完的**
+
+- `src/SevenStation.Android/`：Gradle 工程（wrapper 入库）、`MainActivity`（两屏状态机 + AnimatedContent 转场）、
+  `PairScreen`（手输地址+令牌，Material 3、edge-to-edge、imePadding）、`WebScreen`（WebView + 只放行私网地址 +
+  返回键先退网页历史）、`WebTarget`（解析/校验，只认 127/10/172.16-31/192.168/localhost）、`PairStore`（SharedPreferences）。
+- 真机验收（Pixel 10 Pro / Android 17）：装机启动、配对页渲染、WebView 加载 Core 页面并显示「已连接」。
+
+**验证手法（不碰生产）**：临时 home 起 Core 监听 `127.0.0.1:8899`，`adb reverse tcp:8899 tcp:8899`
+让手机 loopback 接到它——既不占 8787，也不用把 Core 绑到 0.0.0.0 暴露给局域网。
+
+**已知待办**
+
+1. 网页在手机上还是桌面布局（侧栏占满宽度），需要给 `wwwroot` 加窄屏适配——这是阶段 0 之后最卡体验的一项。
+2. 扫码没接（按钮先禁用），规划里 ML Kit / zxing 二选一还没定。
+3. 预测性返回目前只用了 `BackHandler`（保证 36+ 还能返回），手势进度驱动的转场没做。
+4. `versionName` 现在是 0.1.0，规划要求跟 Core 对齐（0.5.23）；等要发版时统一。
+
+**踩到的坑**
+
+- `adb push /data/local/tmp/...` 在 git-bash 里被 MSYS 转成 Windows 路径，必须 `MSYS_NO_PATHCONV=1`。
+- `adb shell input text` 走输入法，中文输入法会把 `127.0.0.1:8899` 变成一句拼音短语。验证 WebView 时
+  改成直接写 SharedPreferences（`run-as` + `shared_prefs/sevenstation.xml`），别跟输入法较劲。
+- 判断「这个 Core 是不是我起的临时实例」**不能看命令行**：`SEVENSTATION_CORE_HOME` 是环境变量，
+  不出现在 CommandLine 里。可靠的是起它时拿到的 PID，或按监听端口反查 PID。
+
+
 ## STATUS-112：压缩卡片切到别的对话还挂着（2026-12-01）
 
 用户报：这个对话压缩时切到谷歌拼音那个对话，压缩提示还在——看起来像那边也在压缩。

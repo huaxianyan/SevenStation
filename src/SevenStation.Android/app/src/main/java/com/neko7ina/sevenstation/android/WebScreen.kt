@@ -1,0 +1,129 @@
+package com.neko7ina.sevenstation.android
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.view.ViewGroup
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+
+/**
+ * Core 的网页界面。Seven Station 的主体在网页里，手机上这一层只负责把它装进 WebView、
+ * 守住地址边界、把返回键交给网页自己的历史。
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebScreen(
+    target: WebTarget,
+    onLeave: () -> Unit,
+) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var failure by remember { mutableStateOf<String?>(null) }
+
+    // 返回键先退网页历史，退到头再回配对页（targetSdk 36 起 onBackPressed 不再被调用，这里走兼容路径）。
+    BackHandler(enabled = true) {
+        val view = webView
+        if (view != null && view.canGoBack()) view.goBack() else onLeave()
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.let { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+                view.destroy()
+            }
+            webView = null
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+            factory = { context ->
+                WebView(context).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = false
+                    // 别让网页自己开新窗口：桌面壳在这上面踩过（Tauri 不接 NewWindowRequested），
+                    // 统一改成在同一个 WebView 里跳。
+                    settings.setSupportMultipleWindows(false)
+                    settings.userAgentString = settings.userAgentString + " SevenStationAndroid/0.1.0"
+
+                    webViewClient = object : WebViewClient() {
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            loading = true
+                            failure = null
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            loading = false
+                        }
+
+                        override fun onReceivedError(
+                            view: WebView?,
+                            request: WebResourceRequest?,
+                            error: android.webkit.WebResourceError?,
+                        ) {
+                            // 只报主文档的失败，子资源失败不影响页面。
+                            if (request?.isForMainFrame == true) {
+                                loading = false
+                                failure = error?.description?.toString()
+                            }
+                        }
+
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView,
+                            request: WebResourceRequest,
+                        ): Boolean {
+                            val host = request.url.host ?: return true
+                            // 只放行私网与非 http(s) 之外的 scheme 一律交回系统。
+                            return !WebTarget.isPrivateHost(host)
+                        }
+                    }
+
+                    loadUrl(target.pageUrl)
+                    webView = this
+                }
+            },
+            update = { view -> if (webView !== view) webView = view },
+        )
+
+        if (loading) {
+            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+        }
+
+        failure?.let { message ->
+            Text(
+                text = "打不开 ${target.baseUrl}\n$message",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .safeDrawingPadding(),
+            )
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  七 站 Core 跑在内网的 http://<私网地址>:8787 上，地址由扫码得到、无法预先列举，
+  所以这里只能整体放开明文；真正的信任边界放在代码里（只接受私网地址，见 WebTarget.kt）。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
