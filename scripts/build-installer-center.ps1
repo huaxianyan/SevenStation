@@ -49,6 +49,17 @@ if (-not $SkipPublish) {
     dotnet publish $project -c Release -r win-x64 --self-contained -o $publish -v q --nologo `
         -p:FileVersion=$fileVersion
     if ($LASTEXITCODE -ne 0) { throw "Seven Station Core 发布失败" }
+} else {
+    # -SkipPublish 只该省掉重复发布，不能省掉版本号：复用别处（build-release.ps1）的 publish 时，
+    # 里面的 exe 带的是 csproj 的 <Version>（0.5.24.0），比已装的日期版本（0.26.1201.134）小。
+    # MSI 见到目标位置有更高版本会整个组件跳过，文件和服务的注册一起不做（0.5.24 实际栽过）。
+    $exe = Join-Path $publish 'SevenStation.Core.exe'
+    if (-not (Test-Path $exe)) { throw "没有发布输出：$exe" }
+    $actual = (Get-Item $exe).VersionInfo.FileVersion
+    if ($actual -notmatch '^0\.\d{2}\.\d{4}\.\d{1,4}$') {
+        throw "复用的发布产物版本号是 $actual，不是打包用的日期版本。去掉 -SkipPublish 重跑。"
+    }
+    Write-Host "复用发布产物（文件版本 $actual）"
 }
 
 if (-not (Test-Path $publish)) { throw "没有发布输出：$publish" }
