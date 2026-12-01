@@ -1865,8 +1865,8 @@ button { cursor: pointer; }
   font-family: var(--font);
   font-size: calc(14px * var(--fs-body));
   line-height: 1.75;
-  color: var(--text-dim);
-  font-style: italic;
+  /* 思考用偏淡的灰与正文拉开距离，别用斜体：斜体正文读起来费劲。 */
+  color: var(--text-mute);
   white-space: pre-wrap;
   word-break: break-word;
 }
