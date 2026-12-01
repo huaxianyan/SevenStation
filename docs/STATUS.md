@@ -1,5 +1,32 @@
 # 进度
 
+## STATUS-116：0.5.24 首次打包把服务装丢，已修复（2026-12-02）
+
+用户装 0.5.24 后 Core 起不来。现象是服务根本不存在，`C:\Program Files\SevenStation Core`
+里 341 个文件在、唯独没有 `SevenStation.Core.exe`。
+
+**根因是打包方式，不是代码**。`build-installer-center.ps1` 自己 publish 时会带
+`-p:FileVersion=0.<年>.<MMDD>.<HHMM>`（注释里写着 0.4.x 版本回绕的旧坑），这次用了
+`-SkipPublish` 复用 `build-release.ps1` 的产物，那份 exe 带的是 csproj 的 `0.5.24.0`，
+比已装的 `0.26.1201.134` 小。MSI 在 costing 阶段记：
+
+```
+Disallowing installation of component: {86036D2D-…} since the same component with higher versioned keyfile exists
+```
+
+整个 exe 组件被跳过，`ServiceInstall` 跟着不执行 → 文件不装、服务不注册。
+
+修法：重新跑不带 `-SkipPublish` 的打包（exe 变成 `0.26.1202.0412`），用户卸载残留后重装，
+服务恢复。脚本的 `-SkipPublish` 分支现在校验 exe 版本格式（`a20e6cc`）。
+
+**排查手法**（下次直接照做）：`Get-Service` 为空 → 看安装目录里 exe 在不在 →
+`%TEMP%\Seven_Station_Core_*.msi.log` 搜 `Disallowing`；用 WindowsInstaller COM 读 MSI 的
+`File` 表拿 `CoreExe` 的版本，跟已装的一比就知道谁高。
+
+**附带确认**：卸载列表里「Seven Station Core」有两条是正常的（Burn bundle + 内部 MSI 各一条），
+不是装重了。
+
+
 ## STATUS-115：「回到最新」拉到底也不消失（2026-12-02）
 
 用户报：过程区翻上去之后浮出的「回到最新」，即使拉到底也还在，得点一下才收。
