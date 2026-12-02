@@ -1,5 +1,18 @@
 # 进度
 
+## STATUS-133：设置页接上 NavMotion 动效（2026-12-02）
+
+设置页的页面切换之前是 `when (page)` 直接替换，没有过渡。现在两处接上 `NavMotion`（参数照 PixelText
+的 DEFAULT，早就放在 `NavMotion.kt` 里，只是没用）：
+
+- **设置页打开/关闭**：WebScreen 里给 `SettingsScreen` 包 `AnimatedVisibility`，用 `NavMotion.enter()/exit()`。
+- **设置页内部换页**（根页 ↔ 字体/回家通道/状态/关于）：`AnimatedContent` + `NavMotion.forward()/back()`，
+  方向按 `Page` 的 ordinal 判断（子页面只会从根页进、回根页）。
+
+弹层自带动画，不用另加。
+
+**这一版没在真机上验证**：编译通过，但装的时候手机断开了（`adb devices` 为空）。
+
 ## STATUS-132：设置页按 Android 惯例分页（2026-12-02）
 
 STATUS-131 把组件换成了 M3，但信息架构还是桌面端那套「卡片摊平」。这一版按正常 Android 设置页重做：

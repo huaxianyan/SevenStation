@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.json.JSONObject
 
@@ -254,7 +255,12 @@ fun WebScreen(
             }
         }
 
-        if (settingsOpen) {
+        // Same slide as the in-app pages; the settings screen replaces the web view entirely.
+        AnimatedVisibility(
+            visible = settingsOpen,
+            enter = NavMotion.enter(),
+            exit = NavMotion.exit(),
+        ) {
             // The page follows the app's own theme setting, so the native screen has to as well;
             // otherwise picking "浅色" lightens the thread while settings stays dark.
             val settingsDark = when (appearance.theme) {

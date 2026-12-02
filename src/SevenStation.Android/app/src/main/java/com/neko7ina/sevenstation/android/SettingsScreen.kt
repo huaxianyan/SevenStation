@@ -3,6 +3,7 @@ package com.neko7ina.sevenstation.android
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,20 +105,30 @@ fun SettingsScreen(
     // Inner pages consume back first; at the root the host's handler closes settings.
     BackHandler(enabled = page != Page.Root) { page = Page.Root }
 
-    when (page) {
-        Page.Root -> RootPage(
-            appearance = appearance,
-            tunnel = tunnel,
-            info = info,
-            onTunnelChange = onTunnelChange,
-            onOpen = { page = it },
-            onSheet = { sheet = it },
-            onClose = onClose,
-        )
-        Page.Font -> FontPage(appearance, onChange) { page = Page.Root }
-        Page.Tunnel -> TunnelPage(tunnel, onTunnelChange) { page = Page.Root }
-        Page.Status -> StatusPage(info) { page = Page.Root }
-        Page.About -> AboutPage { page = Page.Root }
+    // Same transition as the rest of the app (PixelText's default): the covered page only travels
+    // a quarter and scales back, the new one slides in whole.
+    AnimatedContent(
+        targetState = page,
+        transitionSpec = {
+            if (targetState.ordinal > initialState.ordinal) NavMotion.forward() else NavMotion.back()
+        },
+        label = "settings-page",
+    ) { current ->
+        when (current) {
+            Page.Root -> RootPage(
+                appearance = appearance,
+                tunnel = tunnel,
+                info = info,
+                onTunnelChange = onTunnelChange,
+                onOpen = { page = it },
+                onSheet = { sheet = it },
+                onClose = onClose,
+            )
+            Page.Font -> FontPage(appearance, onChange) { page = Page.Root }
+            Page.Tunnel -> TunnelPage(tunnel, onTunnelChange) { page = Page.Root }
+            Page.Status -> StatusPage(info) { page = Page.Root }
+            Page.About -> AboutPage { page = Page.Root }
+        }
     }
 
     sheet?.let { open ->
