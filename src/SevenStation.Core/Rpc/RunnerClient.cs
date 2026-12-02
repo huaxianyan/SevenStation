@@ -9,8 +9,7 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Rpc;
 
 /// <summary>
-/// 跟用户会话里的执行代理说话的那条管道。一条管道上跑所有 Pi 会话，按 id 分帧。
-/// 代理不在（没登录、被关掉）时 <see cref="TryConnect"/> 返回 null，由上层说人话，不回落成 SYSTEM 起 Pi。
+/// The pipe to the execution proxy in the user session. One pipe carries every Pi session, framed by id. When the proxy is absent (not logged in, closed) <see cref="TryConnect"/> returns null and the caller explains it in plain words; it never falls back to starting Pi as SYSTEM.
 /// </summary>
 internal sealed class RunnerClient
 {
@@ -22,7 +21,7 @@ internal sealed class RunnerClient
     private static readonly object Gate = new();
     private static RunnerClient? _shared;
 
-    /// <summary>执行代理现在连着没有。设置页与 Control 靠它显示状态。</summary>
+    /// <summary>Whether the execution proxy is connected right now. The settings page and Control show status from this.</summary>
     public static bool IsConnected
     {
         get
@@ -35,8 +34,7 @@ internal sealed class RunnerClient
     }
 
     /// <summary>
-    /// 连着就回 true，没连就试一次再回。核心平时是懒连的（真要用 Pi 才连），
-    /// 但状态页得能看出代理在不在，所以这里主动探一下。
+    /// True when connected, otherwise try once and answer. Core connects lazily (only when Pi is needed), but the status page must show whether the proxy is there, so this probes.
     /// </summary>
     public static bool Probe() => IsConnected || TryConnect() is not null;
 
@@ -67,7 +65,7 @@ internal sealed class RunnerClient
 
             try
             {
-                // 必须用异步句柄：同步句柄上挂着的阻塞读会把同一句柄上的写一起卡住（一边读一边写就死锁）。
+                // The handle must be asynchronous: a blocking read on a synchronous handle also blocks writes on the same handle (reading while writing deadlocks).
                 var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
                 pipe.Connect(1500);
                 _shared = new RunnerClient(pipe);
@@ -196,7 +194,7 @@ internal sealed class RunnerClient
             }
         }
 
-        // 连接没了，这条连接上的 Pi 一并作废：代理那边已经把它们收掉了。
+        // Connection gone: every Pi session on it is void; the proxy already collected them.
         foreach (var transport in _sessions.Values)
         {
             transport.Lost();
@@ -207,7 +205,7 @@ internal sealed class RunnerClient
     }
 }
 
-/// <summary>一条管道上的一个 Pi 会话。</summary>
+/// <summary>One Pi session on the pipe.</summary>
 internal sealed class RunnerTransport : IPiTransport
 {
     private readonly RunnerClient _client;
@@ -245,7 +243,7 @@ internal sealed class RunnerTransport : IPiTransport
         }
         catch
         {
-            // 管道断了，代理那边已经把子进程收掉了。
+            // The pipe broke; the proxy already collected the child process.
         }
     }
 
@@ -269,7 +267,7 @@ internal sealed class RunnerTransport : IPiTransport
         }
     }
 
-    /// <summary>代理那条连接断了：这条会话一起作废，别让上层一直等。</summary>
+    /// <summary>The proxy connection dropped: this session is void too, so the caller does not wait forever.</summary>
     internal void Lost()
     {
         _error.Push("执行代理断开了。");
@@ -287,7 +285,7 @@ internal sealed class RunnerTransport : IPiTransport
         }
         catch
         {
-            // 已经断了。
+            // Already disconnected.
         }
     }
 
@@ -302,7 +300,7 @@ internal sealed class RunnerTransport : IPiTransport
 
     public ValueTask DisposeAsync()
     {
-        // 跟直接起进程一样：先关 stdin 请它有序退出，等不到再杀。
+        // Same as starting a process directly: close stdin to ask for an orderly exit, kill if it does not.
         _input.Close();
         if (!WaitForExit(TimeSpan.FromSeconds(8)))
         {
@@ -314,7 +312,7 @@ internal sealed class RunnerTransport : IPiTransport
     }
 }
 
-/// <summary>代理推过来的行，按行排队给 PiSession 读。</summary>
+/// <summary>Lines pushed by the proxy, queued by line for PiSession to read.</summary>
 internal sealed class BlockingLineReader : TextReader
 {
     private readonly BlockingCollection<string> _lines = new();
@@ -327,7 +325,7 @@ internal sealed class BlockingLineReader : TextReader
         }
         catch (InvalidOperationException)
         {
-            // 已经收尾了，后来的行丢掉。
+            // Already finished; later lines are dropped.
         }
     }
 
@@ -339,7 +337,7 @@ internal sealed class BlockingLineReader : TextReader
         }
         catch (ObjectDisposedException)
         {
-            // 已经收尾了。
+            // Already finished.
         }
     }
 
@@ -351,14 +349,14 @@ internal sealed class BlockingLineReader : TextReader
         }
         catch (InvalidOperationException)
         {
-            // 队列已经收尾（ObjectDisposedException 也是它的子类），读到尾巴了。
+            // The queue is finished (ObjectDisposedException is a subclass), end of stream.
             return null;
         }
     }
 }
 
 /// <summary>
-/// 写进 Pi 的方向：核心只会整行写，所以这里按 LF 切开，一行发一帧。
+/// Direction into Pi: Core only writes whole lines, so split on LF and send one frame per line.
 /// </summary>
 internal sealed class LineInput : Stream
 {
@@ -394,7 +392,7 @@ internal sealed class LineInput : Stream
                 continue;
             }
 
-            // StreamWriter 的换行是 CRLF，行尾的 \r 要吃掉，不然 Pi 收到的 JSON 尾巴多一个字符。
+            // StreamWriter uses CRLF; strip the trailing \r, otherwise Pi receives JSON with an extra character.
             var line = Encoding.UTF8.GetString(_pending.ToArray()).TrimEnd('\r');
             _pending.Clear();
             _owner.SendLine(line);
@@ -403,7 +401,7 @@ internal sealed class LineInput : Stream
 
     public override void Flush()
     {
-        // 每行写完就发了，没有缓冲区。
+        // Each line is sent as soon as it is written; there is no buffer.
     }
 
     public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();

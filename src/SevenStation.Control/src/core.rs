@@ -6,25 +6,23 @@ use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
-/// 服务名、防火墙规则名、Seven Station Core 可执行文件名，都只在这里出现一次。
+/// Service name, firewall rule name and Core executable name appear only here.
 pub const SERVICE: &str = "SevenStationCore";
 pub const FIREWALL_RULE: &str = "Seven Station Core";
 
-/// 服务名：`SEVENSTATION_SERVICE` 可覆盖。
-/// 隔离测试用它指到一个不存在的服务名上，免得测试时把正在用的那份停掉。
+/// Service name; SEVENSTATION_SERVICE overrides it. Isolation tests point it at a nonexistent service so they never stop the one in use.
 pub fn service() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| override_or("SEVENSTATION_SERVICE", SERVICE))
 }
 
-/// 防火墙规则名：`SEVENSTATION_FIREWALL_RULE` 可覆盖，测试时不碰真正在用的那条。
+/// Firewall rule name; SEVENSTATION_FIREWALL_RULE overrides it, so tests do not touch the rule in use.
 pub fn firewall_rule() -> &'static str {
     static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     NAME.get_or_init(|| override_or("SEVENSTATION_FIREWALL_RULE", FIREWALL_RULE))
 }
 
-/// 测试档案。设了 `SEVENSTATION_PROFILE` 就走测试档案：不挂单实例、日志与配置各放一处，
-/// 免得测试时动到正在用的那份。
+/// Test profile. Setting SEVENSTATION_PROFILE switches to it: no single-instance plugin, separate log and config, so testing never disturbs the copy in use.
 pub fn profile() -> Option<String> {
     match std::env::var("SEVENSTATION_PROFILE") {
         Ok(value) if !value.trim().is_empty() => Some(value.trim().to_string()),
@@ -38,15 +36,14 @@ fn override_or(key: &str, fallback: &str) -> String {
         _ => fallback.to_string(),
     }
 }
-/// 规则参数改过就把这串跟着改，老规则会被当成过期重建。
+/// Change this whenever the rule arguments change, so old rules count as stale and are rebuilt.
 const FIREWALL_MARK: &str = "SevenStation-LAN-V2";
 
-/// 改过名的老规则。名字一换，旧规则就再没人认领，但它还在放行端口，
-/// 所以每次动防火墙都顺手清掉。
+/// Rules from earlier names. After a rename nobody claims them, yet they still open the port, so every firewall change removes them.
 const LEGACY_FIREWALL_RULES: [&str; 1] = ["Seven Station 中心"];
 pub const CORE_EXE: &str = "SevenStation.Core.exe";
 
-/// 要提权才能做的事，把自己再拉起来一次，带上这个参数。
+/// Work that needs elevation relaunches itself with this argument.
 pub const ELEVATE_FLAG: &str = "--do";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -68,15 +65,14 @@ pub struct Snapshot {
     pub local_address: Option<String>,
     pub logs: Vec<String>,
     pub since: String,
-    /// 配置里记下的 Pi 安装目录（空串表示还没配，Core 每次启动会自己探测）。
+    /// Pi install directory recorded in the config (empty means not configured yet; Core probes on every start).
     pub pi_directory: String,
-    /// 这个目录下真的有 bin/pi-launcher.js，也就是 Core 能跑起来。
     pub pi_ready: bool,
 }
 
-// ------------------------------ 目录 ------------------------------
+// ------------------------------ Directories ------------------------------
 
-/// Seven Station Core 根目录，`SEVENSTATION_CORE_HOME` 可整体挪走（开发和测试用它隔离）。
+/// Core home; SEVENSTATION_CORE_HOME moves it entirely (dev and tests use this for isolation).
 pub fn home() -> PathBuf {
     match std::env::var("SEVENSTATION_CORE_HOME") {
         Ok(value) if !value.trim().is_empty() => PathBuf::from(value.trim()),
@@ -100,14 +96,14 @@ fn token_file() -> PathBuf {
     home().join("token.txt")
 }
 
-/// 主令牌。Control 拿它调 Core 的管理接口（局域网里那几台设备拿的是自己的令牌）。
+/// Main token. Control uses it for the admin API (LAN devices use their own tokens).
 pub fn token() -> String {
     std::fs::read_to_string(token_file())
         .map(|text| text.trim().to_string())
         .unwrap_or_default()
 }
 
-/// Core 在听的端口，跟 settings.json 里一致。
+/// Port Core listens on, matching settings.json.
 pub fn port() -> u16 {
     port_of(&read_listen())
 }
@@ -116,7 +112,7 @@ fn log_file() -> PathBuf {
     home().join("logs").join("center.log")
 }
 
-// ------------------------------ 状态快照 ------------------------------
+// ------------------------------ State snapshot ------------------------------
 
 pub fn snapshot() -> Snapshot {
     let installed = service_exists();
@@ -150,10 +146,9 @@ pub fn snapshot() -> Snapshot {
     }
 }
 
-// ------------------------------ Pi 安装目录 ------------------------------
+// ------------------------------ Pi install directory ------------------------------
 
-/// 这个目录里 Pi 的入口。两种装法都认：
-/// 官方安装包是 `bin/pi-launcher.js`，npm 装法是 `node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`。
+/// Pi entry point inside that directory. Both layouts are recognised: the official installer uses bin/pi-launcher.js, npm uses node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js.
 fn pi_entry(directory: &str) -> Option<PathBuf> {
     let launcher = Path::new(directory).join("bin").join("pi-launcher.js");
     if launcher.exists() {
@@ -174,7 +169,7 @@ fn pi_entry(directory: &str) -> Option<PathBuf> {
     None
 }
 
-/// 配置里记下的 Pi 目录。没配过就是空串，交给 Core 启动时自己探测。
+/// Pi directory recorded in the config. Empty means never configured; Core probes on start.
 pub fn read_pi_directory() -> String {
     fs::read_to_string(settings_file())
         .ok()
@@ -190,7 +185,7 @@ pub fn read_pi_directory() -> String {
         .unwrap_or_default()
 }
 
-/// 改 Pi 安装目录。空串表示清掉，让 Core 下次启动重新探测。
+/// Change the Pi directory. Empty clears it, so Core probes again on next start.
 pub fn set_pi_dir(path: &str) -> Result<(), String> {
     let trimmed = path.trim().trim_matches('"');
 
@@ -201,7 +196,7 @@ pub fn set_pi_dir(path: &str) -> Result<(), String> {
         );
     }
 
-    // ProgramData 下的配置要管理员才能写，没提权就交给提权进程做。
+    // The config under ProgramData needs admin; without elevation hand it to the elevated process.
     if !is_elevated() {
         return elevate(&["pi", trimmed]);
     }
@@ -210,7 +205,7 @@ pub fn set_pi_dir(path: &str) -> Result<(), String> {
 }
 
 fn write_pi_dir(path: &str) -> Result<(), String> {
-    // 提权入口也是这条路，校验放在这里，别的地方绕不过去。
+    // The elevated entry point comes through here too; validation lives here so nothing can bypass it.
     if !path.is_empty() && pi_entry(path).is_none() {
         return Err("这个目录下没有 bin/pi-launcher.js，不是 Pi 的安装目录。".into());
     }
@@ -218,7 +213,7 @@ fn write_pi_dir(path: &str) -> Result<(), String> {
     let file = settings_file();
     fs::create_dir_all(home()).map_err(|error| format!("写不进配置：{error}"))?;
 
-    // 读不懂就别写：以前这里读失败会从空对象开始，一写就把 Listen 之类整份配置抹了。
+    // Unreadable means do not write: this used to start from an empty object on failure, and one write wiped the whole config including Listen.
     let existing = fs::read_to_string(&file).unwrap_or_else(|error| {
         if error.kind() == std::io::ErrorKind::NotFound {
             String::from("{}")
@@ -254,8 +249,7 @@ fn write_pi_dir(path: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 标准位置顺手推出家目录（`<用户>\.pi\agent` 与 `<用户>\AppData\Local\pi-node\current`）；
-/// 别的位置留空，交给 Core 兜底。
+/// Derive the home directory from a standard location (<home>\.pi\agent and <home>\AppData\Local\pi-node\current); leave it empty for other paths and let Core fall back.
 fn derive_home(path: &str) -> String {
     let directory = Path::new(path);
     let is_standard = directory
@@ -269,7 +263,7 @@ fn derive_home(path: &str) -> String {
             .unwrap_or(false);
 
     if !is_standard {
-        // npm 装法：<家目录>\AppData\Local\pi-node\current
+        // npm layout: <home>\AppData\Local\pi-node\current
         let normalized = path.replace('/', "\\");
         let parts: Vec<&str> = normalized.trim_end_matches('\\').split('\\').collect();
         let tail = parts.len();
@@ -291,7 +285,7 @@ fn derive_home(path: &str) -> String {
         .unwrap_or_default()
 }
 
-// ------------------------------ 服务与进程 ------------------------------
+// ------------------------------ Service and process ------------------------------
 
 fn run(program: &str, args: &[&str]) -> (i32, String) {
     let mut command = Command::new(program);
@@ -376,15 +370,14 @@ pub fn stop() -> Result<(), String> {
 
 pub fn restart() -> Result<(), String> {
     if service_exists() {
-        // 直接 sc stop + sc start 要两跳，提权时也只要一次 UAC，所以合并成一条。
+        // sc stop + sc start is two hops; merged into one so elevation needs a single UAC prompt.
         let (code, _) = run("sc.exe", &["stop", service()]);
         match code {
             0 => {}
             ERROR_ACCESS_DENIED => return elevate(&["restart"]),
             _ => {}
         }
-        // 停不下来也别就此收手：继续 start，让它把真正的原因说出来。
-        // 以前是 wait_for(false)? 一超时就直接返回，服务就停在「已停止」再没人拉起来。
+        // Do not give up when it will not stop: continue with start so the real reason surfaces. Previously wait_for(false) returned on timeout and the service stayed "stopped" with nobody to start it.
         let _ = wait_for_tries(false, WAIT_STOP_TRIES);
         let (code, _) = run("sc.exe", &["start", service()]);
         return match code {
@@ -398,8 +391,7 @@ pub fn restart() -> Result<(), String> {
     start()
 }
 
-/// `sc start/stop` 是异步的，等它真的换了状态再回界面。
-/// 等服务的状态变成期望值。停止可能要几十秒（要收掉 Pi 子进程），所以给足时间。
+/// sc start/stop is asynchronous; wait for the state to really change before answering the UI. Stopping may take tens of seconds (Pi children have to be collected), so allow plenty.
 const WAIT_STOP_TRIES: u32 = 90;
 const WAIT_START_TRIES: u32 = 60;
 
@@ -430,7 +422,7 @@ pub fn core_exe_path() -> Result<PathBuf, String> {
         .unwrap_or_else(|| PathBuf::from(CORE_EXE)))
 }
 
-// ------------------------------ 自启 ------------------------------
+// ------------------------------ Autostart ------------------------------
 
 pub fn set_autostart(on: bool) -> Result<(), String> {
     if !service_exists() {
@@ -446,10 +438,10 @@ pub fn set_autostart(on: bool) -> Result<(), String> {
     }
 }
 
-// ------------------------------ 监听范围与防火墙 ------------------------------
+// ------------------------------ Listen scope and firewall ------------------------------
 
 pub fn set_lan(on: bool) -> Result<(), String> {
-    // 改监听、放行防火墙、重启服务都要管理员，没提权就整套交给提权进程做。
+    // Changing the listen address, opening the firewall and restarting the service all need admin; without elevation the whole set goes to the elevated process.
     if !is_elevated() {
         return elevate(&["lan", if on { "on" } else { "off" }]);
     }
@@ -464,7 +456,7 @@ fn set_lan_now(on: bool) -> Result<(), String> {
         format!("http://127.0.0.1:{port}")
     };
 
-    // 先放行，再改监听：反过来的话中间有一段时间端口开着却没规则。
+    // Open the rule before changing the address: the other order leaves a window where the port is open with no rule.
     if on && !has_firewall_rule(port) {
         if let Err(message) = add_firewall_rule(port) {
             return Err(format!("局域网还是没打开：{message}"));
@@ -480,7 +472,7 @@ fn add_firewall_rule(port: u16) -> Result<(), String> {
     let name = format!("name={}", firewall_rule());
     let mark = format!("description={FIREWALL_MARK}");
 
-    // 参数变了就重建：老规则可能只放行专用网络，留着等于没生效。
+    // Rebuild when the arguments changed: an old rule may only allow the private profile, which amounts to nothing.
     let _ = run("netsh.exe", &["advfirewall", "firewall", "delete", "rule", &name]);
     for legacy in LEGACY_FIREWALL_RULES {
         let legacy = format!("name={legacy}");
@@ -500,8 +492,7 @@ fn add_firewall_rule(port: u16) -> Result<(), String> {
             "action=allow",
             "protocol=TCP",
             &local_port,
-            // 系统常把家用网络判成「公用」，只写 private,domain 等于没放行；
-            // 靠 remoteip 限住来源网段，别把端口摊到整个互联网。
+            // Windows often classifies a home network as "public", so private,domain alone opens nothing; limit the source by remoteip instead of exposing the port to the whole internet.
             "profile=any",
             "remoteip=localsubnet",
         ],
@@ -509,7 +500,7 @@ fn add_firewall_rule(port: u16) -> Result<(), String> {
 
     match code {
         0 => Ok(()),
-        // netsh 没提权时返回 1（"请求的操作需要提升"），不是 5；两个都当要提权。
+        // netsh returns 1 without elevation ("the requested operation requires elevation"), not 5; treat both as "needs elevation".
         ERROR_ACCESS_DENIED | 1 => elevate(&["firewall", &port.to_string()]),
         _ => Err(format!("防火墙规则没加上（netsh 返回 {code}）。")),
     }
@@ -518,11 +509,11 @@ fn add_firewall_rule(port: u16) -> Result<(), String> {
 fn has_firewall_rule(_port: u16) -> bool {
     let name = format!("name={}", firewall_rule());
     let (code, text) = run("netsh.exe", &["advfirewall", "firewall", "show", "rule", &name]);
-    // 认标记不认端口：参数一变就要重建，否则老规则会被当成已经放行。
+    // Identify rules by marker, not by port: a changed argument must rebuild, otherwise the old rule counts as already open.
     code == 0 && text.contains(FIREWALL_MARK)
 }
 
-// ------------------------------ 令牌 ------------------------------
+// ------------------------------ Token ------------------------------
 
 pub fn regenerate_token() -> Result<(), String> {
     let token = format!(
@@ -534,7 +525,7 @@ pub fn regenerate_token() -> Result<(), String> {
     fs::create_dir_all(home()).map_err(|error| format!("写不进令牌文件：{error}"))?;
     fs::write(token_file(), token).map_err(|error| format!("写不进令牌文件：{error}"))?;
 
-    // Seven Station Core 只在启动时读令牌，改完得让它重新起一次，否则新令牌不生效。
+    // Core reads the token only at start, so it has to restart for a new one to take effect.
     restart()
 }
 
@@ -544,7 +535,7 @@ fn read_token() -> String {
         .unwrap_or_default()
 }
 
-// ------------------------------ 配置与日志 ------------------------------
+// ------------------------------ Config and logs ------------------------------
 
 fn read_listen() -> String {
     fs::read_to_string(settings_file())
@@ -559,7 +550,7 @@ fn write_listen(listen: &str) -> Result<(), String> {
     let path = settings_file();
     fs::create_dir_all(home()).map_err(|error| format!("写不进配置：{error}"))?;
 
-    // 只动 Listen，别的键（比如 Agents）原样留着。
+    // Only Listen is touched; other keys (Agents, for instance) stay as they are.
     let mut settings = fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
@@ -590,7 +581,7 @@ fn is_lan(listen: &str) -> bool {
     listen.contains("0.0.0.0") || listen.contains("[::]") || listen.contains('*')
 }
 
-/// 这台机器在局域网里的地址：连一个 UDP 目标只为了问路由表自己是谁，不发包。
+/// This machine address on the LAN: connecting a UDP socket only asks the routing table who we are; nothing is sent.
 fn local_address() -> Option<String> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     socket.connect("8.8.8.8:80").ok()?;
@@ -623,7 +614,7 @@ fn tail_log(lines: usize) -> Vec<String> {
     all[all.len().saturating_sub(lines)..].to_vec()
 }
 
-/// 运行时长从日志里最后一条「Seven Station Core 启动」反推：服务跑在系统账户下，普通权限读不到它的进程时间。
+/// Uptime is derived from the last "Core started" line in the log: the service runs as the system account and an unprivileged process cannot read its start time.
 fn since_text() -> String {
     let started = tail_log(400)
         .into_iter()
@@ -635,7 +626,7 @@ fn since_text() -> String {
         return String::new();
     };
 
-    // 两边都用同一个时区偏移，拿不到本地时区就一起退回 UTC，差值依然对。
+    // Both sides use the same time zone offset; if the local zone is unavailable both fall back to UTC, so the difference still holds.
     let now = time::OffsetDateTime::now_utc().to_offset(local_offset());
     let span = now - started;
     if span.whole_hours() >= 1 {
@@ -652,28 +643,26 @@ fn local_offset() -> time::UtcOffset {
 }
 
 fn parse_log_time(line: &str) -> Option<time::OffsetDateTime> {
-    // 日志行首是「2026-11-18 19:22:36.866」，取秒级那一段就够。
+    // Log lines start with "2026-11-18 19:22:36.866"; the second-level part is enough.
     let head = line.get(..19)?;
     let format = time::macros::format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
     let parsed = time::PrimitiveDateTime::parse(head, &format).ok()?;
     Some(parsed.assume_offset(local_offset()))
 }
 
-// ------------------------------ 提权 ------------------------------
+// ------------------------------ Elevation ------------------------------
 
-/// 需要管理员时把自己再拉起来一次（UAC），子进程做完就退。
-/// 当前进程有没有管理员权限：`net session` 只有管理员跑得动。
+/// Relaunch itself elevated (UAC) when admin is needed; the child does its job and exits.
+/// Whether the current process is elevated: only an admin can run net session.
 pub fn is_elevated() -> bool {
     run("net.exe", &["session"]).0 == 0
 }
 
-/// 把执行代理挂上：任务不在就建（要管理员，Control 现在本来就要求管理员），在就叫它跑一次。
-/// 任务建一次就一直在，之后每次启动只是顺手 `/run`。
+/// Attach the execution proxy: create the task if missing (needs admin, which Control requires anyway), otherwise just run it. The task is created once and only /run-ed afterwards.
 pub fn ensure_runner() -> Result<String, String> {
     let exe = core_exe_path()?;
 
-    // 两份都挂上：Run 键负责登录那一瞬间（比计划任务快），任务负责按需启动与失败重试。
-    // 都起了也没事，第二个占不到管道会自己退出。
+    // Register both: the Run key covers the instant of login (faster than a scheduled task), the task covers on-demand start and retries. Starting both is fine; the second cannot get the pipe and exits.
     let autostart = crate::runner::ensure_autostart(&exe);
 
     if crate::runner::registered() {
@@ -688,7 +677,7 @@ pub fn ensure_runner() -> Result<String, String> {
     crate::runner::register(&exe)
 }
 
-/// 界面上的「重启代理」：先收掉，再叫任务起来（任务不在就顺手补上）。
+/// The "restart proxy" action in the UI: stop it, then have the task start it (creating the task if missing).
 pub fn restart_runner() -> Result<String, String> {
     if !crate::runner::registered() {
         return ensure_runner();
@@ -700,8 +689,7 @@ pub fn restart_runner() -> Result<String, String> {
     Ok("已重新启动执行代理。".into())
 }
 
-/// 没有管理员权限就以管理员身份重新起一个自己，然后退出。
-/// 用户不给 UAC 就什么都不做——这套东西离了管理员权限本来也干不成事。
+/// Relaunch itself elevated when not admin, then exit. If the user declines UAC, do nothing: none of this works without admin anyway.
 pub fn relaunch_elevated() -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|error| format!("找不到自己的位置：{error}"))?;
     let script = format!(
@@ -743,7 +731,7 @@ fn elevate(args: &[&str]) -> Result<(), String> {
     }
 }
 
-/// 提权子进程的入口：做一件事就退，不建窗口。
+/// Entry point of the elevated child: do one job and exit, no window.
 pub fn run_elevated(args: &[String]) -> i32 {
     let first = match args.first() {
         Some(value) => value.as_str(),
@@ -799,7 +787,7 @@ pub fn run_elevated(args: &[String]) -> i32 {
     }
 }
 
-// ------------------------------ 给界面用的小动作 ------------------------------
+// ------------------------------ Small actions for the UI ------------------------------
 
 pub fn copy_text(text: &str) -> Result<(), String> {
     let mut child = Command::new("clip.exe")
@@ -809,7 +797,7 @@ pub fn copy_text(text: &str) -> Result<(), String> {
         .map_err(|error| format!("复制失败：{error}"))?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        // clip 收 UTF-16 也行，但 UTF-8 更省事，它对换行敏感。
+        // clip accepts UTF-16 too, but UTF-8 is simpler; it is sensitive to line endings.
         stdin
             .write_all(text.as_bytes())
             .map_err(|error| format!("复制失败：{error}"))?;

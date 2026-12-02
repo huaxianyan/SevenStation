@@ -18,8 +18,7 @@ public sealed record Conversation(
     string? ThinkingLevel);
 
 /// <summary>
-/// SevenStation.Core 自己的对话存储。客户端只读这里，不去碰 Pi 的会话目录。
-/// Pi 那边的会话文件只在这个类里当绑定字段用：续聊时传给 Pi，界面看不到。
+/// Core own conversation store. Clients read only this and never touch the Pi session directory. Pi session files appear only as a binding field here: passed to Pi when resuming, never shown in the UI.
 /// </summary>
 public sealed class ConversationStore : IDisposable
 {
@@ -80,8 +79,7 @@ public sealed class ConversationStore : IDisposable
     public string DatabasePath => _connection.DataSource;
 
     /// <summary>
-    /// 建一段对话。<paramref name="piSessionFile"/> 有值时这段绑定到 Pi 已有的会话文件上——
-    /// 恢复旧会话就走这条路，之后续聊还是那个 Pi 会话。
+    /// Create a conversation. When <paramref name="piSessionFile"/> is set the conversation binds to an existing Pi session file: restoring an old session takes this path, and later turns stay on that Pi session.
     /// </summary>
     public Conversation Create(
         string cwd,
@@ -132,7 +130,7 @@ public sealed class ConversationStore : IDisposable
     }
 
     /// <summary>
-    /// 标题与正文一起搜。正文命中时给出命中位置附近的一小段，界面拿来当摘要。
+    /// Search title and body together. A body hit returns a short slice around the match for the UI to show as a summary.
     /// </summary>
     public IReadOnlyList<(Conversation Conversation, string? Snippet)> Search(string keyword, int limit = 40)
     {
@@ -173,7 +171,7 @@ public sealed class ConversationStore : IDisposable
         }
     }
 
-    /// <summary>消息是按原始 JSON 存的，搜出来要还原成人读的文字再截。</summary>
+    /// <summary>Messages are stored as raw JSON; decode to readable text before slicing.</summary>
     private static string PayloadText(string? payload)
     {
         if (string.IsNullOrEmpty(payload))
@@ -259,8 +257,7 @@ public sealed class ConversationStore : IDisposable
     }
 
     /// <summary>
-    /// 从末尾往前取一段消息：先跳过末尾 <paramref name="skipFromEnd"/> 条，再取 <paramref name="limit"/> 条。
-    /// 对话可以到几万条、上百 MB，一次全取出来会把主线程和网络都堵死，所以界面只按窗口拿。
+    /// Read a window of messages from the end: skip <paramref name="skipFromEnd"/> trailing messages, then take <paramref name="limit"/>. A conversation can reach tens of thousands of rows and hundreds of MB, so loading it whole would block both the main thread and the network; the UI always reads a window.
     /// </summary>
     public (JsonArray Messages, int Total) MessageWindow(string id, int limit, int skipFromEnd = 0)
     {
@@ -295,7 +292,7 @@ public sealed class ConversationStore : IDisposable
         return (messages, total);
     }
 
-    /// <summary>一轮结束时整体替换消息，顺带更新统计、模型与会话绑定。</summary>
+    /// <summary>Replace the messages wholesale when a turn ends, updating stats, model and session binding along the way.</summary>
     public void SaveTurn(
         string id,
         JsonArray? messages,
@@ -365,9 +362,7 @@ public sealed class ConversationStore : IDisposable
     }
 
     /// <summary>
-    /// 把 Pi 回来的这一轮并进库：按「角色 + 时间戳」去重，已有的不动。
-    /// 以前这里先 DELETE 再整段重插，可 Pi 压缩上下文之后只回窗口里的消息，
-    /// 一压缩整段历史就没了（2026-11-20 用户就这么丢了一天的记录）。
+    /// Merge the turn Pi returned into the store, deduplicated by role + timestamp; existing rows are left alone. This used to DELETE and re-insert, but Pi only returns the window after compacting, so one compaction wiped the earlier history (2026-11-20: a user lost a day of records this way).
     /// </summary>
     private int MergeMessages(string id, JsonArray messages, SqliteTransaction transaction)
     {
@@ -404,7 +399,7 @@ public sealed class ConversationStore : IDisposable
         var lastStamp = existing.Count == 0 ? long.MinValue : existing.Max(entry => entry.Stamp);
         if (fresh.Exists(entry => entry.Stamp < lastStamp))
         {
-            // 回来的消息比库里还早（跨了压缩点），整段按时间排序重写一次，顺序不能乱。
+            // Returned messages older than the stored ones (crossing a compaction point): rewrite the whole span in time order, the order must not break.
             var all = existing
                 .Select((entry, index) => (entry.Stamp, Order: (long)index, entry.Payload))
                 .Concat(fresh.Select((entry, index) => (entry.Stamp, Order: (long)(existing.Count + index), entry.Payload)))
@@ -482,16 +477,14 @@ public sealed class ConversationStore : IDisposable
         }
         catch
         {
-            // 解析不了的当最早处理。
+            // Unparseable timestamps sort first.
         }
 
         return long.MinValue;
     }
 
     /// <summary>
-    /// 追加消息，不动已有内容。用在一轮还没结束的时候：用户的话和每一步的
-    /// 结果一产生就落库，中途切走再切回来才看得见这段正在跑的内容。
-    /// 轮次结束时 <see cref="SaveTurn"/> 会把 Pi 回来的消息并进来，重复的丢掉。
+    /// Append messages without touching existing content. Used while a turn is still running: the user message and each step result are written as they appear, so switching away and back shows the turn in progress. At the end of the turn <see cref="SaveTurn"/> merges the Pi messages in and drops duplicates.
     /// </summary>
     public int AppendMessages(string id, IEnumerable<JsonNode?> messages)
     {
@@ -616,8 +609,7 @@ public sealed class ConversationStore : IDisposable
         reader.IsDBNull(9) ? null : reader.GetString(9));
 
     /// <summary>
-    /// payload 里的中文按 \uXXXX 转义，直接 LIKE 搜不到；另存一份解好的正文，
-    /// 顺便让搜索不必每次解析 JSON。老库在启动时补这一列并回填。
+    /// Chinese in the payload is escaped as \uXXXX, so a plain LIKE cannot find it; a decoded copy of the text is stored too, which also saves parsing JSON on every search. Older databases get the column added and backfilled at startup.
     /// </summary>
     private void EnsureMessageTextColumn()
     {
