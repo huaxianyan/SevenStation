@@ -6,9 +6,10 @@ using SevenStation.Shared;
 namespace SevenStation.Core;
 
 /// <summary>
-/// 一条对话背后的常驻 shell。
-/// 走 <c>pwsh -Command -</c>：命令从标准输入一行一行喂进去，变量与工作目录都能延续，
-/// 不需要 PTY，也不用在前端塞一个终端模拟器。代价是交互式全屏程序（vim、top）没法用。
+/// The persistent shell behind one conversation.
+/// Uses <c>pwsh -Command -</c>: commands are fed line by line on stdin, variables and working
+/// directory persist, and neither a PTY nor a terminal emulator in the front-end is needed.
+/// The price is that interactive full-screen programs (vim, top) do not work.
 /// </summary>
 internal sealed partial class TerminalSession : IDisposable
 {
@@ -53,7 +54,7 @@ internal sealed partial class TerminalSession : IDisposable
 
         if (OperatingSystem.IsWindows())
         {
-            // 中文与换行都按 UTF-8 走，不然 GBK 混进来就是乱码。
+            // Chinese and newlines go as UTF-8; GBK creeping in would render as garbage.
             Write("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8");
             Write("Write-Output ('PowerShell ' + $PSVersionTable.PSVersion + '  ' + (Get-Location).Path)");
         }
@@ -63,7 +64,7 @@ internal sealed partial class TerminalSession : IDisposable
         }
     }
 
-    /// <summary>给界面看的名字。Windows 上是 PowerShell，其它平台是 bash。</summary>
+    /// <summary>Name shown in the UI. PowerShell on Windows, bash elsewhere.</summary>
     public string ShellName { get; }
 
     public string Cwd { get; set; }
@@ -114,7 +115,7 @@ internal sealed partial class TerminalSession : IDisposable
         }
         catch
         {
-            // 关掉就算了。
+            // Ignore failures on close.
         }
         finally
         {
@@ -123,7 +124,7 @@ internal sealed partial class TerminalSession : IDisposable
     }
 
     /// <summary>
-    /// 优先 pwsh（7+），没有就退回系统自带的 powershell；非 Windows 用 bash 读标准输入。
+    /// Prefer pwsh (7+), fall back to the bundled powershell; bash reading stdin elsewhere.
     /// </summary>
     private static (string Shell, string[] Arguments) ResolveShell()
     {
@@ -161,7 +162,7 @@ internal sealed partial class TerminalSession : IDisposable
         onOutput(text);
     }
 
-    /// <summary>把颜色与光标这类控制序列去掉：界面是纯文本，留着只会变成乱码。</summary>
+    /// <summary>Strip colour and cursor control sequences: the UI is plain text, where they only become garbage.</summary>
     private static string StripAnsi(string text)
     {
         var stripped = CsiSequence().Replace(text, string.Empty);

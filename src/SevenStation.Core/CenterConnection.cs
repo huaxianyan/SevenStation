@@ -6,7 +6,7 @@ using SevenStation.Shared;
 
 namespace SevenStation.Core;
 
-/// <summary>一条客户端连接。命令的应答回到这条连接，会话事件广播给所有连接。</summary>
+/// <summary>One client connection. Command responses go back on this connection; session events are broadcast to all of them.</summary>
 public sealed class CenterConnection
 {
     private const int MaxMessageBytes = 8 * 1024 * 1024;
@@ -70,14 +70,14 @@ public sealed class CenterConnection
 
                 if (command is not null)
                 {
-                    // 每条命令独立跑，慢命令不挡住后面的消息。
+                    // Each command runs independently, so a slow one does not block later messages.
                     _ = Task.Run(() => _hub.HandleAsync(command, this), CancellationToken.None);
                 }
             }
         }
         catch (OperationCanceledException)
         {
-            // 服务停机。
+            // Service shutting down.
         }
         catch (WebSocketException ex)
         {
@@ -91,7 +91,7 @@ public sealed class CenterConnection
         }
     }
 
-    /// <summary>发出即可，不等待。</summary>
+    /// <summary>Fire and forget.</summary>
     public void Send(JsonObject payload)
     {
         _ = SendAsync(payload);
@@ -117,7 +117,7 @@ public sealed class CenterConnection
         }
         catch (WebSocketException)
         {
-            // 对端已经走了，RunAsync 的收循环会收尾。
+            // Peer already gone; the receive loop in RunAsync cleans up.
         }
         finally
         {
@@ -127,8 +127,7 @@ public sealed class CenterConnection
 
 
     /// <summary>
-    /// 立刻断开，不走关闭握手。关闭流程里用：Kestrel 要等所有连接结束才退出，
-    /// 客户端不走的话进程会一直吊着，服务看起来卡在「停止中」，外面的重启就等到超时。
+    /// Disconnect at once, skipping the close handshake. Used during shutdown: Kestrel waits for every connection to finish, and a client that does not let go keeps the process alive, so the service looks stuck in "stopping" and the restart outside waits until timeout.
     /// </summary>
     public void Abort()
     {
@@ -139,7 +138,7 @@ public sealed class CenterConnection
         }
         catch
         {
-            // 已经断了。
+            // Already disconnected.
         }
     }
 
@@ -159,7 +158,7 @@ public sealed class CenterConnection
         }
         catch
         {
-            // 已经断了。
+            // Already disconnected.
         }
         finally
         {

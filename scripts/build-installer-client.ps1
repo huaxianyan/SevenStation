@@ -1,10 +1,10 @@
 ﻿# 打客户端的安装程序：一个 MSI，装到 Program Files，装时填 Seven Station Core 地址与令牌。
 #
-# 用法：
-# powershell -File scripts/build-installer-client.ps1 # 编译 + 打包
-# powershell -File scripts/build-installer-client.ps1 -SkipBuild # 用已有 release 产物
+# Usage:
+#   powershell -File scripts/build-installer-client.ps1            # build + package
+#   powershell -File scripts/build-installer-client.ps1 -SkipBuild  # reuse existing release output
 #
-# 产物：dist/SevenStation-win-x64-<版本>.msi 与同名 .sha256
+# Output: dist/SevenStation-Setup-<version>.exe and the same-named .sha256
 param(
     [switch]$SkipBuild
 )
@@ -21,7 +21,7 @@ if (-not (Test-Path $wix)) {
     throw "没找到 wix。装一下：dotnet tool install -g wix --version 5.0.2"
 }
 
-# 客户端是 Rust 项目，版本号在 Cargo.toml。
+# The client is a Rust project; the version lives in Cargo.toml.
 $cargo = Get-Content -Raw (Join-Path $project "Cargo.toml")
 $match = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"')
 if (-not $match.Success) { throw "找不到版本号：$project/Cargo.toml" }
@@ -29,7 +29,7 @@ $version = $match.Groups[1].Value.Trim()
 Write-Host "版本 $version"
 
 if (-not $SkipBuild) {
-    # cargo 在 rustup 的 bin 下，别假设 PATH 里有。
+    # cargo lives under rustup bin; do not assume it is on PATH.
     $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
     Push-Location $project
     try {
@@ -44,7 +44,7 @@ $exe = Join-Path $buildDir "SevenStation.exe"
 if (-not (Test-Path $exe)) { throw "没有编译产物：$exe" }
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-# 与 Core 那边同理：MSI 只作 exe 的 payload，发布出去的是 setup.exe（图标可控）。
+# Same as on the Core side: the MSI is only a payload inside the exe; what ships is setup.exe (controllable icon).
 $msiDir = Join-Path $root "work/msi"
 New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
 $license = Join-Path $root "installer/license.rtf"
@@ -59,7 +59,7 @@ $setupExe = Join-Path $dist "$setup.exe"
 Remove-Item $setupExe -Force -ErrorAction SilentlyContinue
 Remove-Item "$setupExe.sha256" -Force -ErrorAction SilentlyContinue
 
-# dist 里只留当前版本的安装程序。
+# dist keeps only the current version.
 Get-ChildItem $dist -File | Where-Object {
     $_.Name -match '^SevenStation.*\.(msi|wixpdb|exe|sha256)$' -and $_.Name -notlike "*$version*"
 } | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -84,7 +84,7 @@ try {
 } finally {
     Pop-Location
 }
-# wix 会在 exe 旁边留一份 .wixpdb 调试符号，发布面不要它。
+# wix leaves a .wixpdb debug symbol next to the exe; keep it out of the release surface.
 Remove-Item ([System.IO.Path]::ChangeExtension($setupExe, '.wixpdb')) -Force -ErrorAction SilentlyContinue
 
 $sha = [System.Security.Cryptography.SHA256]::Create()

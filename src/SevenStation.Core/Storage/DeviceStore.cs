@@ -9,8 +9,7 @@ using Microsoft.Data.Sqlite;
 namespace SevenStation.Core.Storage;
 
 /// <summary>
-/// 一台一台手机的令牌：每台设备一个，作废一台不影响别的。
-/// 主令牌（token.txt）仍然管桌面客户端和 Control，这里只管新增的设备。
+/// Per-device tokens: one per phone, revoking one leaves the others working. The main token (token.txt) still covers the desktop client and Control; this only handles devices added later.
 /// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public sealed class DeviceStore
@@ -55,7 +54,7 @@ public sealed class DeviceStore
         return connection;
     }
 
-    /// <summary>新建一台设备，返回它自己的令牌（只在这一刻出现，之后只给看前几位）。</summary>
+    /// <summary>Create a device and return its own token (visible only at this moment, later only the first few characters).</summary>
     public JsonObject Add(string name)
     {
         var trimmed = string.IsNullOrWhiteSpace(name) ? "新设备" : name.Trim();
@@ -115,7 +114,7 @@ public sealed class DeviceStore
         return items;
     }
 
-    /// <summary>作废。已经作废的再点一次也返回成功，界面上不用纠结。</summary>
+    /// <summary>Revoke. Revoking an already revoked device returns success again, so the UI does not have to care.</summary>
     public bool Revoke(string id)
     {
         lock (_gate)
@@ -131,7 +130,7 @@ public sealed class DeviceStore
         return true;
     }
 
-    /// <summary>这个令牌是不是某台还没作废的设备；是就把它的最后在线时间刷一下。</summary>
+    /// <summary>Whether this token belongs to a device that is not revoked; if so, refresh its last-seen time.</summary>
     public string? Match(string? token)
     {
         if (string.IsNullOrEmpty(token)) return null;
@@ -154,13 +153,13 @@ public sealed class DeviceStore
         }
     }
 
-    /// <summary>界面上只看得到前 8 位，够认出是哪台，不够拼回去。</summary>
+    /// <summary>The UI only sees the first 8 characters: enough to recognise the device, not enough to reconstruct the token.</summary>
     public static string Head(string token)
     {
         return token.Length <= 8 ? token : token[..8] + "…";
     }
 
-    /// <summary>本机的私网地址，Control 拿去给人挑（家里 Wi-Fi、以后 EasyTier 的虚拟网段都在这）。</summary>
+    /// <summary>Private addresses of this machine, offered to the user by Control (home Wi-Fi, and later the EasyTier virtual segment).</summary>
     public static JsonArray Addresses(int port)
     {
         var items = new JsonArray();
@@ -196,7 +195,7 @@ public sealed class DeviceStore
         var bytes = address.GetAddressBytes();
         if (bytes.Length != 4) return false;
 
-        // 10/8、172.16/12、192.168/16：家庭局域网和常见虚拟网卡都在这里面。
+        // 10/8, 172.16/12, 192.168/16: home LANs and the usual virtual adapters all fall in here.
         if (bytes[0] == 10) return true;
         if (bytes[0] == 172 && bytes[1] >= 16 && bytes[1] <= 31) return true;
         if (bytes[0] == 192 && bytes[1] == 168) return true;
