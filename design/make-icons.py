@@ -1,7 +1,10 @@
-"""用 Segoe UI Semibold 的 π 生成图标：Seven Station Control 浅底、客户端深底、托盘单独一张。
+"""用 Segoe UI Semibold 的 π 生成图标：Seven Station Control 浅底、客户端深底、托盘单独一张、
+Android 各密度一套。
 
 改字体或改留白，重跑这个脚本就行，不要手改 png/ico。
 """
+
+import os
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -17,6 +20,12 @@ INSET = 8
 RADIUS = 0.22 # 圆角占边长比例
 OUTLINE = 0.048 # 浅底那圈的描边粗细占边长比例
 GLYPH_RATIO = 0.60 # 字形最长边占方块内边的比例
+
+ANDROID_RES = r"E:\Dev\SevenStation\src\SevenStation.Android\app\src\main\res"
+DENSITIES = (("mdpi", 1.0), ("hdpi", 1.5), ("xhdpi", 2.0), ("xxhdpi", 3.0), ("xxxhdpi", 4.0))
+ADAPTIVE_DP = 108 # adaptive icon canvas
+GLYPH_IN_ADAPTIVE = 0.44 # glyph size relative to the canvas; keeps it inside the 72dp safe zone
+LEGACY_DP = 48 # legacy launcher icon base size
 
 
 def glyph_layer(size, color):
@@ -68,6 +77,30 @@ def build(dark):
     return image
 
 
+def android_icons():
+    """Android launcher icons from the same glyph: adaptive foreground plus legacy square and round."""
+    client = build(dark=True)
+    for name, scale in DENSITIES:
+        folder = os.path.join(ANDROID_RES, "mipmap-" + name)
+        os.makedirs(folder, exist_ok=True)
+
+        canvas_size = int(ADAPTIVE_DP * scale)
+        layer = glyph_layer(int(canvas_size * GLYPH_IN_ADAPTIVE), (255, 255, 255, 255))
+        canvas = Image.new("RGBA", (canvas_size, canvas_size), (0, 0, 0, 0))
+        canvas.alpha_composite(layer, ((canvas_size - layer.width) // 2, (canvas_size - layer.height) // 2))
+        canvas.save(os.path.join(folder, "ic_launcher_foreground.png"))
+
+        legacy = int(LEGACY_DP * scale)
+        square = client.resize((legacy, legacy), Image.LANCZOS)
+        square.save(os.path.join(folder, "ic_launcher.png"))
+
+        mask = Image.new("L", (legacy, legacy), 0)
+        ImageDraw.Draw(mask).ellipse((0, 0, legacy - 1, legacy - 1), fill=255)
+        round_icon = square.copy()
+        round_icon.putalpha(mask)
+        round_icon.save(os.path.join(folder, "ic_launcher_round.png"))
+
+
 def main():
     console = build(dark=False)
     client = build(dark=True)
@@ -99,7 +132,9 @@ def main():
             preview.paste(scaled, (x, 20 + row * row_height + (128 - size) // 2), scaled)
             x += size + 16
     preview.save(r"E:\Dev\SevenStation\design\shots\control-icons-final.png")
-    print("生成 Seven Station Control icon.ico / tray.png、客户端 icon.ico、预览图")
+
+    android_icons()
+    print("生成 Seven Station Control icon.ico / tray.png、客户端 icon.ico、预览图、Android 各密度图标")
 
 
 if __name__ == "__main__":

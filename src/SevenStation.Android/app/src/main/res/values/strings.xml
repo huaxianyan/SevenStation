@@ -14,4 +14,10 @@
     <string name="pair_empty">地址和令牌都要填。</string>
     <string name="pair_saved">已连上，正在打开…</string>
     <string name="pair_forget">断开这台电脑</string>
+
+    <string name="scan_hint">把电脑屏幕上的二维码放进框里</string>
+    <string name="scan_cancel">取消</string>
+    <string name="scan_permission">需要相机权限才能扫码。也可以回去手动填地址和令牌。</string>
+    <string name="scan_permission_action">允许使用相机</string>
+    <string name="scan_invalid">这个二维码不是 Seven Station 的配对码。</string>
 </resources>
