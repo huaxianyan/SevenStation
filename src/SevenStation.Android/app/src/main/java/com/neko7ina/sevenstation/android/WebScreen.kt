@@ -94,13 +94,19 @@ fun WebScreen(
     // Back closes the settings screen, then the drawer, then walks the web history, and finally
     // leaves the app: once paired, the pairing page is only reachable through "重新配对"
     // (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
+    //
+    // The drawer is asked about directly instead of reading a cached header field: the page is the
+    // only owner of that state, and a stale value here sends the user straight out of the app.
     BackHandler(enabled = true) {
         val view = webView
         when {
             settingsOpen -> settingsOpen = false
-            header.sidebar -> view?.evaluateJavascript("window.__SSRun && window.__SSRun('closeSidebar')", null)
-            view != null && view.canGoBack() -> view.goBack()
-            else -> context.findActivity()?.finish()
+            view == null -> context.findActivity()?.finish()
+            else -> view.evaluateJavascript(CLOSE_DRAWER_JS) { result ->
+                if (result != "true") {
+                    if (view.canGoBack()) view.goBack() else context.findActivity()?.finish()
+                }
+            }
         }
     }
 
@@ -276,3 +282,12 @@ internal fun android.content.Context.findActivity(): android.app.Activity? {
 
 internal fun isDarkColor(color: Color): Boolean =
     0.299f * color.red + 0.587f * color.green + 0.114f * color.blue < 0.5f
+
+/**
+ * Closes the web drawer if it is open and reports whether it was: back must not leave the app
+ * while a drawer is covering the thread.
+ */
+private const val CLOSE_DRAWER_JS =
+    "(function(){var w=document.getElementById('app');if(!w)return false;" +
+        "var open=!w.classList.contains('sidebar-collapsed');" +
+        "if(open&&window.__SSRun)window.__SSRun('closeSidebar');return open;})()"
