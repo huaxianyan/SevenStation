@@ -33,8 +33,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
- * 还没连上 Core 时的第一屏：手输地址和令牌（扫码在下一步接上）。
- * 界面用原生 Material 3，跟网页那套视觉不混。
+ * First screen before a Core is connected: type the address and token (scanning comes in the
+ * next step). Native Material 3, not mixed with the web visual language.
  */
 @Composable
 fun PairScreen(

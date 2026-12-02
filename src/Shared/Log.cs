@@ -3,8 +3,7 @@ using System.IO;
 namespace SevenStation.Shared;
 
 /// <summary>
-/// 极简运行日志。两个进程都没有 Seven Station Control，出问题时只能靠文件留证据。
-/// 每个进程启动时调一次 <see cref="Initialize"/>，各写各的目录，超过 1 MB 时截断重来。
+/// Minimal runtime log. Neither process has a Control window, so when something goes wrong a file is the only evidence. Each process calls <see cref="Initialize"/> once at startup, writes to its own directory, and truncates past 1 MB.
 /// </summary>
 public static class Log
 {
@@ -13,7 +12,7 @@ public static class Log
 
     public static string FilePath => _path;
 
-    /// <summary>例：<c>Log.Initialize(ProductPaths.CoreLogs, "center.log")</c>。传的是绝对目录。</summary>
+    /// <summary>Example: <c>Log.Initialize(ProductPaths.CoreLogs, "center.log")</c>. Takes an absolute directory.</summary>
     public static void Initialize(string directory, string fileName = "app.log")
     {
         _path = Path.Combine(directory, fileName);
@@ -44,7 +43,7 @@ public static class Log
         }
         catch
         {
-            // 日志写不了就算了，不能因为日志再次崩溃。
+            // If the log cannot be written, so be it: logging must never crash the process.
         }
     }
 

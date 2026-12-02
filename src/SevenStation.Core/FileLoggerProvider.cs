@@ -4,8 +4,7 @@ using FileLog = SevenStation.Shared.Log;
 namespace SevenStation.Core;
 
 /// <summary>
-/// 把框架日志（Kestrel、中间件、异常）写进同一个文件。
-/// 这个 Seven Station Core 是个后台服务，出问题时没人盯着 Seven Station Control。
+/// Write framework logs (Kestrel, middleware, exceptions) into the same file. This Core is a background service; when something goes wrong nobody is watching a Control window.
 /// </summary>
 public sealed class FileLoggerProvider : ILoggerProvider
 {

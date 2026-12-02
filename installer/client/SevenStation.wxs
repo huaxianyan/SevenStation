@@ -1,11 +1,10 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<!--
-  SevenStation 客户端的安装程序（MSI）。
-
-  装给整台机器：客户端以后还要承担「节点」角色，节点是后台服务，机器级装法才立得住。
-  装的时候不问 Seven Station Core 地址和令牌：装完第一次打开会走引导页填一次，之后在
-  「设置 → 这台设备连的 Seven Station Core」里随时改，填错不用重装。
--->
+<!-- Installer (MSI) for the SevenStation client.
+     Installed machine-wide: the client will later take the "node" role too, and a node is a
+     background service, which only works with a machine-wide install.
+     It does not ask for the Core address or token: the first launch shows a setup page, and
+     afterwards "Settings -> the Core this device connects to" changes it at any time, so a
+     wrong value never needs a reinstall. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -22,10 +21,9 @@
 
     <SummaryInformation Description="SevenStation 客户端：连上 Seven Station Core 看任务、下指令。" />
 
-    <!--
-      升级前先关掉开着的客户端，否则 exe 被占用会跳过替换。
-      走 taskkill 而不是发关闭消息：WebView2 的浏览器进程会占着缓存目录，/T 一起收干净。
-    -->
+    <!-- Close a running client before upgrading, otherwise the exe is in use and replacement is
+         skipped. taskkill rather than a close message: the WebView2 browser process holds the
+         cache directory, and /T collects it too. -->
     <Property Id="KillRunningOnInstall"
               Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.exe" />
     <Property Id="KillRunningOnRemove"
@@ -46,9 +44,9 @@
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已经装了更新的版本，请先卸载再装旧版。" Schedule="afterInstallValidate" />
     <MediaTemplate EmbedCab="yes" />
 
-    <!-- 客户端是 WebView2 壳，没有运行时窗口起不来。 -->
+    <!-- The client is a WebView2 shell; without the runtime no window comes up. -->
     <Property Id="WEBVIEW2MACHINE">
-      <!-- 整机安装的运行时写在 32 位视图里，所以要 always32 读，路径里不带 WOW6432Node。 -->
+      <!-- The machine-wide runtime lives in the 32-bit view, so read with always32 and the path has no WOW6432Node. -->
       <RegistrySearch Id="WebView2MachineSearch" Root="HKLM"
                       Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
                       Name="pv" Type="raw" Bitness="always32" />
@@ -69,8 +67,7 @@
     </Component>
 
     <Component Id="Shortcuts" Directory="ProgramMenuFolder" Guid="a7d5e2b8-3f14-4c96-8bd2-51c7f0a9e263">
-      <!-- 通知要能弹出来，快捷方式上必须带这个 ID：Windows 只认「有应用身份的 toast」，
-           光在注册表登记 AppUserModelId 不够（试过，系统直接把通知丢掉）。 -->
+      <!-- For notifications to appear, the shortcut must carry this ID: Windows only shows toasts with an app identity, registering AppUserModelId in the registry alone is not enough (tried: the system drops the toast). -->
       <Shortcut Id="MenuShortcut" Name="Seven Station" Target="[#ClientExe]" WorkingDirectory="INSTALLFOLDER">
         <ShortcutProperty Key="System.AppUserModel.ID" Value="com.neko7ina.sevenstation.windows" />
       </Shortcut>
@@ -85,13 +82,12 @@
       <ComponentRef Id="Shortcuts" />
     </Feature>
 
-    <!-- WixUI 的欢迎页自带一段 lorem ipsum 假许可，必须换成真的，否则装的时候满屏假文字。 -->
+    <!-- The WixUI welcome page ships a lorem ipsum fake licence; it must be replaced, otherwise the installer shows placeholder text throughout. -->
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
     <WixVariable Id="WixUIBannerBmp" Value="$(var.AssetsDir)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(var.AssetsDir)\dialog.bmp" />
 
-    <!-- 向导走 WixUI 默认的三页（欢迎/许可 → 进度 → 完成）。Seven Station Core 地址与令牌不在这里问：
-         客户端设置页里有「这台设备连的 Seven Station Core」那一块，装完随时能填能改，装的时候填错还得重装。 -->
+    <!-- The wizard uses the three WixUI pages (welcome/licence -> progress -> finish). The Core address and token are not asked here: the client settings page has "the Core this device connects to", fillable and changeable at any time, so a wrong value at install time would mean a reinstall. -->
     <ui:WixUI Id="WixUI_Minimal" />
 
   </Package>

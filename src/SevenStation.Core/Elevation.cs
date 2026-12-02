@@ -5,9 +5,11 @@ using SevenStation.Shared;
 namespace SevenStation.Core;
 
 /// <summary>
-/// 管理员权限。Seven Station Core 交互式启动时要求它：改监听、动防火墙规则、重启服务都要，
-/// 与其每动一下就弹一次确认，不如一开始就要。服务角色与执行代理不需要（前者本来就是 SYSTEM，
-/// 后者刻意用普通权限，免得 Pi 继承管理员身份）。
+/// Administrator rights. Interactive start of Core requires it: changing the listen address,
+/// touching firewall rules and restarting the service all need it, and asking once up front
+/// beats a prompt per action. The service role and the execution proxy do not need it (the
+/// former is SYSTEM already, the latter deliberately runs unprivileged so Pi never inherits
+/// an admin identity).
 /// </summary>
 internal static class Elevation
 {
@@ -47,8 +49,7 @@ internal static class Elevation
     }
 
     /// <summary>
-    /// 以管理员身份重新起一个自己。带 <c>--elevated</c> 标记，保证重新起来的那份不会再要求一次
-    /// ——万一判定权限的代码有毛病，也不会变成无限弹 UAC。
+    /// Restart itself elevated. Carries the <c>--elevated</c> marker so the relaunched copy does not ask again - even if the permission check is buggy, this cannot become an infinite UAC loop.
     /// </summary>
     public static bool Relaunch()
     {
@@ -68,7 +69,7 @@ internal static class Elevation
                 CreateNoWindow = true,
             });
 
-            // Start-Process 自己会返回；用户拒了 UAC 会在它的输出里报错，这里只能看它有没有起来。
+            // Start-Process returns on its own; a declined UAC shows up as an error in its output, so all we can check is whether it started.
             return process is not null && process.WaitForExit(15000) && process.ExitCode == 0;
         }
         catch (Exception error)

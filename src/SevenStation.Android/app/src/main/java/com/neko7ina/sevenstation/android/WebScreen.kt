@@ -24,8 +24,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
- * Core 的网页界面。Seven Station 的主体在网页里，手机上这一层只负责把它装进 WebView、
- * 守住地址边界、把返回键交给网页自己的历史。
+ * The Core web UI. Seven Station lives in the page; on the phone this layer only puts it
+ * into a WebView, guards the address boundary and hands the back key to the page own history.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable

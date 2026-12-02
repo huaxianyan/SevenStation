@@ -89,7 +89,7 @@ function applyAppearance() {
   root.dataset.palette = appearance.palette;
   root.dataset.bubble = appearance.bubble;
 
-  // CSS 里每处字号都写成 calc(原值 * var(--fs-区域))，改这三个变量就整套跟着变。
+  // Every font size in CSS is calc(base * var(--fs-region)); changing these three variables moves the whole set.
   for (const region of FONT_REGIONS) {
     root.style.setProperty('--fs-' + region.id, String(fontScale(region.id)));
   }

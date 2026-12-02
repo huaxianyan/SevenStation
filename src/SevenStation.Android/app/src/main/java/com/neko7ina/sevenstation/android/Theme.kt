@@ -17,7 +17,7 @@ fun SevenStationTheme(
 ) {
     val context = LocalContext.current
     val colorScheme = when {
-        // 动态取色要 API 31 起；再低就用基线配色，不写死品牌色。
+        // Dynamic colour needs API 31+; below that use the baseline palette, never a hard-coded brand colour.
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         darkTheme -> darkColorScheme()

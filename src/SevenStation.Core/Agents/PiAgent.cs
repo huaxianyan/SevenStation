@@ -3,19 +3,18 @@ using SevenStation.Core.Rpc;
 namespace SevenStation.Core.Agents;
 
 /// <summary>
-/// Pi 作为 Agent 的名片与能力。Pi 专属的路径、版本、会话目录都留在这里，
-/// 不上浮到 Host 的调度里。
+/// The card and capabilities of Pi as an Agent. Pi-specific paths, version and session directory stay here and never leak into Host dispatch.
 /// </summary>
 public static class PiAgent
 {
     public static AgentDescriptor Describe()
     {
-        // 服务跑在系统账户下，进程自己的家目录不是用户的家；会话目录照 PiHome 算。
+        // Core runs under the system account, so the process home is not the user home; the session directory is derived from PiHome.
         var home = CoreSettings.Current.PiHome;
 
         var agentDirectory = PiLocator.AgentDirectory;
         var launcher = PiLocator.LauncherPath;
-        // 会话目录两种装法落点不同，交给 PiLocator 挑（环境变量仍然最高优先）。
+        // The two install layouts put the session directory in different places; PiLocator picks (environment variables still win).
         var sessions = Environment.GetEnvironmentVariable("PI_CODING_AGENT_SESSION_DIR")
             ?? PiLocator.SessionsDirectory();
 
@@ -43,7 +42,7 @@ public static class PiAgent
             ]);
     }
 
-    /// <summary>装了几个版本时，报最近装的那个；读不到就留空，界面显示未知。</summary>
+    /// <summary>When several versions are installed, report the most recent; empty when unreadable, the UI shows unknown.</summary>
     private static string InstalledVersion(string agentDirectory)
     {
         try

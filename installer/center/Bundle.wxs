@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Seven Station Core 的安装程序外壳：里面装的还是同一个 MSI，外面套一个 exe 只为了
-     ① 双击就知道装的是哪个（exe 的图标归我们管，MSI 的文件图标是系统统一给的）；
-     ② 顺手把安装过程收成 Burn 的一套界面。
-     兼容性靠 MSI 自己的 UpgradeCode + AllowSameVersionUpgrades：老版本装过的会被原地升级，
-     不会并出第二份。 -->
+<!-- Installer shell for Core: it still wraps the same MSI, the outer exe only exists so that
+     (1) a double-click shows which product it is (the exe icon is ours, MSI file icons are
+     the system one), and (2) the install process gets one Burn UI.
+     Compatibility relies on the MSI own UpgradeCode + AllowSameVersionUpgrades: an older
+     install is upgraded in place, never a second copy. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
   <Bundle Name="Seven Station Core"
@@ -22,7 +22,7 @@
     </BootstrapperApplication>
 
     <Chain>
-      <!-- 内部界面交给外壳：MSI 自己的向导在 Burn 下不显示。 -->
+      <!-- The inner UI is left to the shell: the MSI own wizard is not shown under Burn. -->
       <MsiPackage SourceFile="$(var.MsiPath)" Visible="no" Vital="yes" />
     </Chain>
   </Bundle>

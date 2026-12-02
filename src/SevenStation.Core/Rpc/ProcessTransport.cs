@@ -5,8 +5,9 @@ using System.Text;
 namespace SevenStation.Core.Rpc;
 
 /// <summary>
-/// 核心自己起的 Pi 子进程。只有在核心本身就跑在用户会话里时才用（开发时直接跑、或用户态常驻）。
-/// 作为服务跑在 Session 0 时走 <see cref="RunnerClient"/>，否则 Pi 拿到的是 SYSTEM 的环境。
+/// A Pi subprocess started by Core itself. Only used when Core runs inside the user session
+/// (direct run during development, or a user-level resident). Running as a service in
+/// Session 0 goes through <see cref="RunnerClient"/>, otherwise Pi gets the SYSTEM environment.
 /// </summary>
 internal sealed class ProcessTransport : IPiTransport
 {
@@ -69,7 +70,7 @@ internal sealed class ProcessTransport : IPiTransport
             psi.ArgumentList.Add(argument);
         }
 
-        // Pi 的家目录按真实用户算：核心如果是被别的账户拉起来的，进程自己的 ~ 未必是用户的 ~。
+        // Pi home is derived from the real user: when Core was started by another account, the process own ~ is not the user ~.
         foreach (var pair in command.Environment)
         {
             psi.Environment[pair.Key] = pair.Value;
@@ -89,7 +90,7 @@ internal sealed class ProcessTransport : IPiTransport
         }
         catch
         {
-            // 已经没了。
+            // Already gone.
         }
     }
 
@@ -101,7 +102,7 @@ internal sealed class ProcessTransport : IPiTransport
         }
         catch
         {
-            // 已退出。
+            // Already exited.
         }
 
         if (!WaitForExit(TimeSpan.FromSeconds(8)))

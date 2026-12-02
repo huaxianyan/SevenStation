@@ -13,7 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
-/** 两屏：还没连上就配对，连上了就是网页。转场用 NavMotion 里那套。 */
+/** Two screens: pairing before connecting, the web page after. Transitions come from NavMotion. */
 private sealed interface Screen {
     data object Pair : Screen
     data class Web(val target: WebTarget) : Screen
@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
                     AnimatedContent(
                         targetState = screen,
                         transitionSpec = {
-                            // 从网页回到配对页算「返回」，用另一套转场（前景走掉、背景回来）。
+                            // Going from the web page back to pairing counts as "back", so it uses the other transition (foreground leaves, background returns).
                             val back = goingBack || (initialState is Screen.Web && targetState is Screen.Pair)
                             if (back) NavMotion.back() else NavMotion.forward()
                         },

@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 客户端的安装程序外壳：理由同 Core 的 Bundle.wxs——exe 的图标才是我们能控制的，
-     MSI 在资源管理器里一律显示系统那枚。里面的 MSI 一字未改，升级走它自己的 UpgradeCode。 -->
+<!-- Installer shell for the client: same reasoning as the Core Bundle.wxs - the exe icon is the one we control, MSI always shows the system icon in Explorer. The inner MSI is unchanged; upgrades go through its own UpgradeCode. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal">
   <Bundle Name="Seven Station"

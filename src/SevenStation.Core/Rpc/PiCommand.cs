@@ -3,7 +3,7 @@ using System.IO;
 
 namespace SevenStation.Core.Rpc;
 
-/// <summary>起一个 Pi 要的全部信息。核心这边算好，执行代理那边只照着跑。</summary>
+/// <summary>Everything needed to start one Pi. Core computes it, the execution proxy only follows it.</summary>
 internal sealed record PiCommand(
     string Exe,
     IReadOnlyList<string> Arguments,

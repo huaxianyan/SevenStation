@@ -1,5 +1,5 @@
 fn main() {
-    // 自己定义的命令要写进清单，能力表里才允许页面调用。
+    // Self-defined commands must be listed in the manifest before the capability table lets the page call them.
     let attributes = tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "read_state",

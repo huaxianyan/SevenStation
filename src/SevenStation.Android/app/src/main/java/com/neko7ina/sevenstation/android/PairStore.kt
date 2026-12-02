@@ -3,9 +3,9 @@ package com.neko7ina.sevenstation.android
 import android.content.Context
 
 /**
- * 记住连的是哪台 Core。手机上只有一个连接，不需要多设备列表。
+ * Remember which Core is connected. A phone has one connection, no device list needed.
  *
- * 令牌是凭据，只放应用沙箱里的 SharedPreferences。
+ * The token is a credential, so it lives only in the app sandbox SharedPreferences.
  */
 class PairStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
