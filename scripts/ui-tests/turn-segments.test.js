@@ -1,4 +1,4 @@
-// 过程区分段：一轮里「工作 → 正文 → 工作 → 正文」各算一段，详情就地展开。
+// Work segments: one turn is "work -> text -> work -> text", each its own segment, details expand in place.
 const { boot, checker } = require('./boot');
 
 const { window, document } = boot(`
@@ -47,7 +47,7 @@ ok(groups[0].dataset.seg === '0' && groups[1].dataset.seg === '2', '每段标了
 ok(groups[0].querySelectorAll('.st-row').length === 2, '第一段只有回答前的步骤');
 ok(groups[1].querySelectorAll('.st-row').length === 2, '第二段只有回答后的步骤');
 
-// 就地展开
+// Expand in place
 const row = groups[0].querySelectorAll('.st-row')[1];
 const detail = row.parentElement.querySelector('.st-more');
 row.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -66,7 +66,7 @@ row.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 row2.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(detail.hidden && !row2.parentElement.querySelector('.st-more').hidden, '同时只展开一条');
 
-// 正文在长：只换最后那段，前面的工作段节点不动
+// Text growing: only the last segment is replaced, earlier work segments are untouched
 const live = JSON.parse(JSON.stringify(turn));
 live.items[1].blocks[5].text = 'README 说明如下：先装依赖。';
 const keptGroup = groups[0];
@@ -76,14 +76,14 @@ ok(assistant.querySelector('.work') === keptGroup, '前面的工作段没被重�
 ok(assistant.querySelectorAll('.md')[1].textContent.includes('先装依赖'), '在长的那段换成了新内容');
 ok(assistant.querySelectorAll('.md')[0] === keptText, '更早那段一个节点都没动');
 
-// 回答后又调工具 = 新的一段，结构变了交给整轮重画
+// Tools called after answering = a new segment; the structure changed, so the whole turn is redrawn
 const more = JSON.parse(JSON.stringify(turn));
 more.items[1].blocks.push({ id: 't3', type: 'toolCall', name: 'bash', args: { command: 'pwd' }, text: 'E:/Dev/SevenStation', done: true, durationMs: 3, ts: 1300 });
 ok(window.__updateLiveTurn(node, more) === false, '结构变了就整轮重画（一轮只发生一次）');
 const rebuilt = window.__renderTurn(more, session, true);
 ok([...rebuilt.querySelector('.msg.assistant').children][2].classList.contains('work'), '重画后新工作段仍排在正文后面');
 
-// 空白思考不占一行
+// Blank thinking takes no row
 const blank = JSON.parse(JSON.stringify(turn));
 blank.items[1].blocks.push(
   { id: 'th3', type: 'thinking', text: ' ' },
@@ -94,8 +94,7 @@ const thinkingRows = [...blankNode.querySelectorAll('.work .st-row')].filter((it
 ok(thinkingRows.length === 2, '空白思考不画：' + thinkingRows.length);
 ok(thinkingRows.every((item) => item.textContent.replace('思考', '').trim().length > 0), '每行思考都有摘要');
 
-// 模型常在思考与工具调用之间塞一个空格或换行当正文块。那种空段落不能算正文，
-// 更不能把前后两段工作切成两截（2026-11-23 实际踩到：一轮里冒出六个「工作 2 步」，中间全是空的）。
+// Models often put a space or newline between thinking and a tool call as a text block. That empty paragraph is not text, and must not split the surrounding work in two (2026-11-23: one turn showed six "work 2 steps" blocks, all separated by empty paragraphs).
 const noisy = {
   items: [
     { id: 'u9', kind: 'user', text: '继续改', ts: 2000 },
@@ -108,7 +107,7 @@ const noisy = {
         { type: 'text', text: ' ' },
         { id: 't9a', type: 'toolCall', name: 'bash', args: { command: 'ls' }, text: 'a.txt', done: true, durationMs: 3, ts: 2200 },
         { id: 'th9b', type: 'thinking', text: '再改一处', ts: 2300 },
-        // 换行也算空白：这里写成转义，别让它真的换行
+        // A newline counts as whitespace too: written escaped here so it does not break the line
         { type: 'text', text: '\n' },
         { id: 't9b', type: 'toolCall', name: 'bash', args: { command: 'pwd' }, text: '/x', done: true, durationMs: 3, ts: 2400 },
         { type: 'text', text: '改好了。' },

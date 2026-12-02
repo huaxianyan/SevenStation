@@ -1,5 +1,5 @@
-// git 分支：胶囊怎么画、宽度不够怎么降级、面板里有什么。
-// 布局规则是「先降目录、再降分支」——目录在左侧列表和面包屑里都看得到，分支只在这一处有。
+// Git branch: how the pill is drawn, how it degrades when space runs out, what the panel holds.
+// Layout rule is "drop the directory first, then the branch" - the directory is visible in the sidebar and breadcrumb, the branch only here.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
@@ -43,11 +43,11 @@ const repo = (over) => Object.assign({
   ],
 }, over || {});
 
-// 不是仓库：不出现
+// Not a repository: nothing shown
 window.__session({ repo: false, branch: '', files: [], branches: [] });
 ok(pill.hidden, '不是 git 仓库时不显示分支胶囊');
 
-// 是仓库：名字、改动数、领先落后都对
+// Repository: name, change count and ahead/behind are all correct
 window.__session(repo());
 ok(!pill.hidden, '是仓库时显示胶囊');
 ok(text() === 'feature/pinyin-editor', '显示当前分支：' + text());
@@ -55,17 +55,17 @@ ok(!count().hidden && count().textContent === '1', '改动数挂在后面：' + 
 ok(!ab().hidden && ab().textContent === '↑1', '领先落后：' + ab().textContent);
 ok(pill.title.includes('1 处改动'), '悬停提示里写了改动数：' + pill.title);
 
-// 干净仓库：不显示改动数
+// Clean repository: no change count
 window.__session(repo({ files: [], ahead: 0 }));
 ok(count().hidden, '没有改动时不显示数字');
 ok(ab().hidden, '不领先不落后时不显示箭头');
 
-// 分离头指针：显示短 SHA，标题说明
+// Detached HEAD: short SHA shown, explained in the tooltip
 window.__session(repo({ detached: true, branch: 'a1b2c3d' }));
 ok(text() === 'a1b2c3d', '分离头指针显示短 SHA');
 ok(pill.title.includes('分离头指针'), '悬停提示里说明是分离头指针：' + pill.title);
 
-// 这一行的构成：模型 → 思考等级 → 分支，没有工作区胶囊（目录在左侧列表和面包屑里看得到）
+// Row layout: model -> thinking level -> branch, no workspace pill (the directory is in the sidebar and breadcrumb)
 window.__session(repo());
 const pills = window.__pills();
 const order = [...pills.children]
@@ -80,7 +80,7 @@ ok(order[1] === 'thinkingSelect', '第二个是思考等级');
 ok(order[2] === 'branchPill', '第三个才是 git 分支');
 
 const applyFit = (branchCut) => {
-  // jsdom 不做布局，scrollWidth/clientWidth 都是 0；这里伪造「分支名有没有被压出省略号」。
+  // jsdom does no layout, scrollWidth/clientWidth are 0; fake "did the branch name get an ellipsis".
   const label = document.getElementById('branchPillText');
   Object.defineProperty(label, 'scrollWidth', { configurable: true, get: () => (branchCut ? 240 : 100) });
   Object.defineProperty(label, 'clientWidth', { configurable: true, get: () => 100 });
@@ -92,7 +92,7 @@ ok(JSON.stringify(applyFit(false)) === '[]', '分支名没被压：不加下限'
 ok(JSON.stringify(applyFit(true)) === '["floors"]', '分支名被压：给分支加下限（至少留几个字）');
 ok(JSON.stringify(applyFit(false)) === '[]', '宽回来之后下限要撤掉');
 
-// 面板：当前分支、本地分支、改动清单都在
+// Panel: current branch, local branches and the change list are all there
 window.__session(repo());
 window.__toggle();
 ok(!panel.hidden, '点胶囊打开面板');
@@ -108,7 +108,7 @@ ok(!panelText.includes('最近提交'), '第一版不带最近提交');
 window.__toggle();   // 面板此刻是开着的，再点一下应该收起
 ok(panel.hidden, '再点一次收起');
 
-// 工具函数
+// Helpers
 ok(window.__short('app/src/main/java/com/x/PinyinEditor.kt') === 'app/src/…/PinyinEditor.kt', '长路径中间省略：' + window.__short('app/src/main/java/com/x/PinyinEditor.kt'));
 ok(window.__short('a.kt') === 'a.kt', '短路径原样显示');
 ok(window.__since(Math.floor(Date.now() / 1000) - 3600 * 5) === '5 小时前', '相对时间自己算中文：' + window.__since(Math.floor(Date.now() / 1000) - 3600 * 5));

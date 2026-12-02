@@ -1,4 +1,4 @@
-// 模型面板左栏第一项是「常用」：最近选过的 7 个，选过的回顶部，超了从末尾挤掉。
+// The first item of the model panel left column is "recent": the last 7 picks, a re-pick moves to the top, overflow drops from the end.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`
@@ -61,7 +61,7 @@ const many = [
 
 const recentOf = (pairs) => pairs.map(([provider, id]) => ({ provider, id }));
 
-// 1. 左栏第一项是常用，没有「全部」
+// 1. The first left-column item is recent; there is no "all"
 window.__seed(many, recentOf([['workbuddy', 'DeepSeek-V4.1-Flash'], ['google', 'gemini-3-pro']]), {
   provider: 'workbuddy',
   id: 'DeepSeek-V4.1-Flash',
@@ -72,19 +72,19 @@ const providers = window.__providers();
 ok(providers[0].startsWith('常用'), '第一项是常用：' + JSON.stringify(providers.slice(0, 3)));
 ok(!providers.some((name) => name.includes('全部')), '不再有「全部」这一项');
 
-// 2. 常用按最近用过的顺序，当前模型置顶
+// 2. Recents follow last-use order, current model pinned on top
 ok(JSON.stringify(window.__rows()) === JSON.stringify(['DeepSeek-V4.1-Flash', 'gemini-3-pro']),
   '常用只放选过的，顺序跟记录一致：' + JSON.stringify(window.__rows()));
 ok(window.__rowMeta(0).startsWith('workbuddy ·'), '常用里每行带 provider 前缀：' + window.__rowMeta(0));
 ok(window.__groups().length === 0, '常用不套 route 分组');
 
-// 3. 当前模型不在名单里（新建对话沿用了默认模型）：先顶上
+// 3. Current model is not in the list (a new conversation inherited the default): pin it on top
 window.__seed(many, recentOf([['google', 'gemini-3-pro']]), { provider: 'magpie', id: 'openai/gpt-5.1' });
 window.__open();
 ok(JSON.stringify(window.__rows()) === JSON.stringify(['openai/gpt-5.1', 'gemini-3-pro']),
   '当前模型不在名单时置顶：' + JSON.stringify(window.__rows()));
 
-// 4. 最多 7 个
+// 4. At most 7
 const manyRecent = recentOf([
   ['workbuddy', 'DeepSeek-V4.1-Flash'],
   ['anthropic', 'claude-sonnet-4-5'],
@@ -99,13 +99,13 @@ window.__open();
 ok(window.__rows().length === 7, '最多摆 7 个：' + window.__rows().length);
 ok(!window.__rows().includes('moonshot/kimi-k2'), '第 8 个被挤出去了');
 
-// 5. 选一个已经在名单里的：回到最前面，不重复占位
+// 5. Picking one already in the list: moves to the front, no duplicate
 ok(window.__pick('zhipu/glm-4.6'), '能找到 zhipu/glm-4.6 这一行');
 ok(window.__recent()[0] === 'zhipu/glm-4.6', '重选把它挪到最前：' + JSON.stringify(window.__recent().slice(0, 3)));
 ok(window.__recent().length === 7, '重选不会多出一条：' + window.__recent().length);
 ok(new Set(window.__recent()).size === window.__recent().length, '名单里没有重复项');
 
-// 6. 选一个没在名单里的：插到最前，末尾挤掉
+// 6. Picking one not in the list: inserted first, the last one drops off
 window.__open();
 ok(window.__providerClick('magpie'), '切到 magpie 那一栏');
 ok(window.__pick('moonshot/kimi-k2'), '能找到 moonshot/kimi-k2 这一行（不在这 7 个里）');
@@ -114,19 +114,19 @@ ok(after[0] === 'moonshot/kimi-k2', '新选的排第一：' + after[0]);
 ok(after.length === 7, '插入后仍是 7 条：' + after.length);
 ok(!after.includes('claude-haiku-4-5'), '末尾那条被挤掉：' + JSON.stringify(after));
 
-// 7. 还没有记录：回落全部 + 一行说明，不摆空列表
+// 7. No record yet: fall back to all + one explanatory line, never an empty list
 window.__seed(many, [], null);
 window.__open();
 ok(window.__rows().length === many.length, '没有记录时先列出全部：' + window.__rows().length);
 ok(window.__hint() === '还没有常用记录，选过的模型会自动出现在这里。', '有一行说明：' + window.__hint());
 ok(window.__groups().length > 0, '回落时按 provider 分组');
 
-// 8. 名单里指向的模型已经没了：跳过，不留点不动的行
+// 8. A listed model is gone from Pi: skip it, no dead row
 window.__seed(many, recentOf([['magpie', 'gone/model'], ['google', 'gemini-3-pro']]), null);
 window.__open();
 ok(JSON.stringify(window.__rows()) === JSON.stringify(['gemini-3-pro']), '删掉的模型不出现在常用里：' + JSON.stringify(window.__rows()));
 
-// 9. 别的对话（或别的设备）改了名单：广播过来就换，不用重开面板
+// 9. Another conversation (or device) changed the list: the broadcast replaces it without reopening the panel
 window.__seed(many, recentOf([['google', 'gemini-3-pro']]), { provider: 'google', id: 'gemini-3-pro' });
 window.__open();
 ok(window.__rows().length === 1, '先只有一条：' + JSON.stringify(window.__rows()));
