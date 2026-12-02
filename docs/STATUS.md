@@ -1,5 +1,26 @@
 # 进度
 
+## STATUS-126：装 Core 不会关掉旧 Control（2026-12-02）
+
+用户装新包时发现托盘里的 Control 还在跑。安装日志里是这样：
+
+```
+CustomAction KillRunningOnInstall returned actual error code 1603 but will be translated to success due to continue marking
+```
+
+**根因**：`WixQuietExec` 用的那个 Property 值不会被展开。写在 `<Property Id="KillRunningOnInstall" Value="&quot;[System64Folder]taskkill.exe&quot; ..." />`
+里的 `[System64Folder]` 一直是字面量（编译时那条 WIX1077 警告就是在说这个），CreateProcess 拿到的可执行文件路径
+不存在，操作直接 1603 失败；`Return="ignore"` 又把错误吞了，于是「安装成功、进程没关」。
+
+**修法**：改成两步——一个 `Type=51` 的属性赋值操作先把展开后的命令行写进 `KillRunningOnInstallCmd`，
+再让同名的 deferred `WixQuietExec` 操作去读它。脱机验证过：赋值后日志里是
+`"C:\WINDOWS\system32	askkill.exe" /F /T /IM NoSuchProcess.exe`，操作正常执行、没有 1603。
+`RemoveRunnerTask` 与 `KillRunningOnRemove` 是同一个病，一起改了。
+
+验证办法（不碰生产、不用提权）：写一个 `Scope="perUser"` 的探针 MSI，同样调用一次指向不存在进程的 taskkill，
+非提权 `msiexec /i /qn /l*v` 就能看到操作有没有真的启动。`perMachine` 的包在非提权会话里必然 1603，
+拿它测什么都测不出来（第一版探针就栽在这）。
+
 ## STATUS-125：添加设备的二维码扫不出来（2026-12-02）
 
 用户反馈 Control 里「添加设备」的二维码扫不上。截图看二维码本身是完整的：问题在**像素密度**，

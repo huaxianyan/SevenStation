@@ -25,27 +25,36 @@
          in use, which means nothing was really installed. The service is stopped by
          ServiceControl below; Control in the tray only hides on close and never exits, and a
          portable Core has nobody to stop it, so taskkill is used for both. /T takes the Pi
-         children too - no orphaned node may keep holding the session. -->
-    <Property Id="KillRunningOnInstall"
-              Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.Control.exe /IM SevenStation.Core.exe" />
-    <Property Id="KillRunningOnRemove"
-              Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.Control.exe /IM SevenStation.Core.exe" />
-    <CustomAction Id="KillRunningOnInstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
-                  Execute="immediate" Return="ignore" />
-    <CustomAction Id="KillRunningOnRemove" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
-                  Execute="immediate" Return="ignore" />
+         children too - no orphaned node may keep holding the session.
+
+         Two-step form on purpose: a Property value is not expanded where it is declared, so
+         [System64Folder] stayed a literal string, CreateProcess failed and the immediate action
+         returned 1603 (swallowed by Return="ignore"). The assignment action below runs first and
+         writes the expanded command line into the property that the deferred action reads. -->
+    <CustomAction Id="SetKillRunningOnInstall" Property="KillRunningOnInstallCmd"
+                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.Control.exe /IM SevenStation.Core.exe" />
+    <CustomAction Id="KillRunningOnInstallCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <CustomAction Id="SetKillRunningOnRemove" Property="KillRunningOnRemoveCmd"
+                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.Control.exe /IM SevenStation.Core.exe" />
+    <CustomAction Id="KillRunningOnRemoveCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <!-- Uninstall removes the execution proxy logon task as well: a leftover task only points
          at an exe that no longer exists. The task name must match the one Control creates. -->
-    <Property Id="RemoveRunnerTask"
-              Value="&quot;[System64Folder]schtasks.exe&quot; /delete /tn &quot;SevenStation Core Runner&quot; /f" />
-    <CustomAction Id="RemoveRunnerTask" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
-                  Execute="immediate" Return="ignore" />
+    <CustomAction Id="SetRemoveRunnerTask" Property="RemoveRunnerTaskCmd"
+                  Value="&quot;[System64Folder]schtasks.exe&quot; /delete /tn &quot;SevenStation Core Runner&quot; /f" />
+    <CustomAction Id="RemoveRunnerTaskCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>
-      <Custom Action="KillRunningOnInstall" Before="InstallFiles" Condition="1" />
-      <Custom Action="RemoveRunnerTask" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
-      <Custom Action="KillRunningOnRemove" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+      <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
+      <Custom Action="KillRunningOnInstallCmd" Before="InstallFiles" Condition="1" />
+      <Custom Action="SetRemoveRunnerTask" Before="RemoveRunnerTaskCmd" Condition='REMOVE~="ALL"' />
+      <Custom Action="RemoveRunnerTaskCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+      <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />
+      <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
     </InstallExecuteSequence>
 
     <!-- Icon of the "Apps & features" entry -->
