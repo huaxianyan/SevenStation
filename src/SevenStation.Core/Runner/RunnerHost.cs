@@ -12,8 +12,7 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Runner;
 
 /// <summary>
-/// 执行代理：核心以 <c>--runner</c> 起它，让它待在用户登录的会话里。
-/// 它只会一件事——按核心说的起进程、把三根管子转回去；Pi 怎么用、说什么话都归核心管。
+/// Execution proxy: Core starts it with <c>--runner</c> so it stays inside the logged-in user session. It does exactly one thing - start the process Core asks for and relay the three pipes; everything about how Pi is used belongs to Core.
 /// </summary>
 internal static class RunnerHost
 {
@@ -24,9 +23,9 @@ internal static class RunnerHost
 
     public static int Run()
     {
-        // 代理是登录会话里的控制台程序：不主动脱开的话，计划任务会弹一个 cmd 窗口，
-        // 用户一关窗口进程就收到 CTRL_CLOSE，被杀掉（任务结果是 0xC000013A）。
-        // 三根管子都是管道，不靠控制台，所以直接放开。
+        // The proxy is a console program inside the login session: without detaching, the
+        // scheduled task pops a cmd window, and closing it sends CTRL_CLOSE and kills the process
+        // (task result 0xC000013A). All three pipes are anonymous pipes, no console involved.
         FreeConsole();
 
         try
@@ -35,7 +34,7 @@ internal static class RunnerHost
         }
         catch
         {
-            // 日志写不了也照常干活。
+            // Keep working even when the log cannot be written.
         }
 
         Log.Write($"执行代理启动，PID {Environment.ProcessId}，" +
@@ -52,7 +51,7 @@ internal static class RunnerHost
             }
             catch (Exception error)
             {
-                // 已经有一个在跑了（同一个用户只该有一个）。
+                // One is already running (there should only ever be one per user).
                 Log.Write("建不出管道，可能已经有一个代理在跑：" + error.Message);
                 return 0;
             }
@@ -68,7 +67,7 @@ internal static class RunnerHost
     }
 }
 
-/// <summary>一条管道连接 = 一个核心。核心没了就把它的 Pi 全收掉，别留孤儿进程。</summary>
+/// <summary>One pipe connection = one Core. When that Core is gone, collect all of its Pi children instead of leaving orphans.</summary>
 internal sealed class RunnerConnection
 {
     private readonly NamedPipeServerStream _pipe;
@@ -155,7 +154,6 @@ internal sealed class RunnerConnection
                     }
                     catch (IOException)
                     {
-                        // 已经退出了。
                     }
                 }
 
@@ -170,7 +168,6 @@ internal sealed class RunnerConnection
                     }
                     catch
                     {
-                        // 已退出。
                     }
                 }
 
@@ -185,7 +182,6 @@ internal sealed class RunnerConnection
                     }
                     catch
                     {
-                        // 已退出。
                     }
                 }
 
@@ -194,7 +190,7 @@ internal sealed class RunnerConnection
     }
 
     /// <summary>
-    /// 在自己这个会话里起进程：这就是全部的意义 —— 环境、凭据、窗口站都是登录用户的。
+    /// Start a process inside this session: that is the whole point - environment, credentials and window station all belong to the logged-in user.
     /// </summary>
     private void Start(JsonObject frame, string id)
     {
@@ -250,7 +246,7 @@ internal sealed class RunnerConnection
             }
             catch
             {
-                // 拿不到退出码就算了。
+                // No exit code available; skip it.
             }
 
             _children.Remove(id);
@@ -270,7 +266,7 @@ internal sealed class RunnerConnection
         }
         catch
         {
-            // 进程退出时正常发生。
+            // Normal when the process exits.
         }
     }
 
@@ -284,7 +280,7 @@ internal sealed class RunnerConnection
             }
             catch
             {
-                // 核心断了，上层会把子进程收掉。
+                // Core disconnected; the layer above collects the child processes.
             }
         }
     }
@@ -299,7 +295,6 @@ internal sealed class RunnerConnection
             }
             catch
             {
-                // 已退出。
             }
         }
 

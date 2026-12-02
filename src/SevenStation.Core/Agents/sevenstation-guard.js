@@ -1,16 +1,20 @@
 /**
- * Seven Station 的 Pi 扩展：界面纪律（每轮注入）+ 正文相对路径改写（确定性）。
+ * Seven Station Pi extension: UI discipline (injected every turn) plus deterministic
+ * rewriting of relative paths in assistant text.
  *
- * 由 Seven Station Core 用 `-e <这个文件>` 加载，不装进用户的 ~/.pi/agent/extensions，
- * 所以不影响用户在别处开的 Pi 会话。
+ * Loaded by Core with `-e <this file>` and never installed into the user own
+ * ~/.pi/agent/extensions, so Pi sessions opened elsewhere are unaffected.
  *
- * 两块能力：
- * 1. `before_agent_start`：每轮往系统提示末尾补一小段纪律。整份界面说明（pi-guidance.md）
- *    仍然走 `--append-system-prompt`，这里只放最容易在中途忘掉的那几条。
- * 2. `message_end`：把助手正文里的相对路径按会话 cwd 解析成带盘符的绝对路径，
- *    解析后确实存在的才改。界面只把绝对路径做成可点的链接，改完就一定能点。
+ * Two parts:
+ * 1. `before_agent_start`: append a short discipline block to the system prompt each turn.
+ *    The full UI guide (pi-guidance.md) still goes through `--append-system-prompt`; only
+ *    the rules most easily forgotten mid-turn live here.
+ * 2. `message_end`: resolve relative paths in assistant text against the session cwd and
+ *    rewrite them to absolute paths, but only when the resolved path really exists. The UI
+ *    turns absolute paths into clickable links, so after rewriting a click always works.
  *
- * 只用 Pi 的公开钩子，不碰内部对象（`sol-mid-turn-guard` 那种挂内部 patch 的做法一升级就废）。
+ * Public hooks only, never Pi internals (the `sol-mid-turn-guard` trick of patching
+ * internal objects breaks on the next upgrade).
  */
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -28,24 +32,25 @@ export const DISCIPLINE = `
   的 .ps1 要带 BOM；改文件保留原来的换行风格。
 `;
 
-/** 代码围栏整段跳过：那里的路径不参与链接，改了反而会改坏示例代码。 */
+/** Skip code fences entirely: paths there are examples, and rewriting would corrupt them. */
 const FENCE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
 
 /**
- * 候选路径：至少一个分隔符、每段是正常文件名字符。
- * 前面不能紧跟字母数字或分隔符，避免从长串里切半截。
+ * Candidate path: at least one separator, each segment made of ordinary filename
+ * characters. Must not follow a letter, digit or separator, so a long string is never cut
+ * in the middle.
  */
 const CANDIDATE = /(?<![\w.@\\/:-])(?:[A-Za-z]:[\\/])?(?:\.{1,2}[\\/])?[\w.@+-]+(?:[\\/][\w.@+-]+)*[\\/]?/g;
 
 const ABSOLUTE = /^[A-Za-z]:[\\/]/;
 
 /**
- * 把正文里的相对路径改写成绝对路径。纯函数，方便单测。
+ * Rewrite relative paths in assistant text to absolute ones. Pure function, easy to test.
  *
- * @param {string} text 助手正文
- * @param {string} cwd 会话工作目录
- * @param {(target: string) => boolean} [exists] 存在性判断，测试可注入
- * @returns {string} 改写后的正文（没改动就原样返回）
+ * @param {string} text assistant text
+ * @param {string} cwd session working directory
+ * @param {(target: string) => boolean} [exists] existence check, injectable for tests
+ * @returns {string} rewritten text (unchanged when nothing matched)
  */
 export function rewritePaths(text, cwd, exists = existsSync) {
   if (typeof text !== "string" || !text || !cwd) return text;
@@ -65,18 +70,18 @@ function rewriteSegment(segment, cwd, exists) {
   if (!segment) return segment;
   return segment.replace(CANDIDATE, (token) => {
     if (token.includes("://")) return token;
-    // 至少得有一个分隔符：不带分隔符的单词（docs、dist）不当路径。
+    // Needs at least one separator: a bare word (docs, dist) is not a path.
     if (!/[\\/]/.test(token)) return token;
 
     if (ABSOLUTE.test(token)) {
-      // 绝对路径但用了正斜杠：界面只认反斜杠写法，顺手换成能点的形式。
+      // Absolute path written with forward slashes: the UI only links backslash form, so convert it into something clickable.
       const normalized = token.replace(/\//g, "\\");
       return exists(normalized) ? normalized : token;
     }
 
     if (token.startsWith("\\\\") || token.startsWith("//")) return token;
 
-    // 结尾带分隔符的（`dist/`）改写后也留着，读起来仍是「某个目录」。
+    // Keep a trailing separator (dist/): it still reads as "some directory".
     const trailing = /[\\/]$/.test(token);
     const absolute = path.resolve(cwd, token);
     const shown = trailing && !absolute.endsWith("\\") ? absolute + "\\" : absolute;
@@ -84,7 +89,7 @@ function rewriteSegment(segment, cwd, exists) {
   });
 }
 
-/** 改写一条消息里的所有文本块；没有变化就返回 null（不改动消息本体）。 */
+/** Rewrite every text block of one message; returns null when nothing changed (the message itself is not touched). */
 export function rewriteMessage(message, cwd, exists = existsSync) {
   const content = Array.isArray(message && message.content) ? message.content : [];
   let changed = false;
@@ -103,7 +108,7 @@ export function rewriteMessage(message, cwd, exists = existsSync) {
 export default function sevenStationGuard(pi) {
   pi.on("before_agent_start", (event) => {
     const prompt = (event && event.systemPrompt) || "";
-    // 已经带过就别叠：同一轮被多个来源注入时不清不楚。
+    // Never stack twice: several sources may inject in the same turn.
     if (prompt.includes(DISCIPLINE_MARKER)) return;
     return { systemPrompt: prompt + DISCIPLINE };
   });
@@ -116,9 +121,9 @@ export default function sevenStationGuard(pi) {
     if (replaced) return { message: replaced };
   });
 
-  // Seven Station Core 从界面上让某个对话重读 agents / skills / prompts / 扩展：
-  // Pi 的 RPC 没有 reload 命令，只有扩展上下文里有 ctx.reload()，所以由这边注册一条命令，
-  // Core 用 prompt 发「/reload」进来触发。只能走公开钩子，不碰 Pi 的内部对象。
+  // Core lets a conversation re-read agents / skills / prompts / extensions from the UI:
+  // Pi RPC has no reload command, only the extension context has ctx.reload(), so a command
+  // is registered here and Core triggers it with a "/reload" prompt. Public hooks only.
   pi.registerCommand("reload", {
     description: "重新加载 agents、skills、prompts 与扩展",
     handler: async (_args, ctx) => {
