@@ -743,8 +743,10 @@
   async function loadDevices() {
     try {
       const data = JSON.parse(await coreApi('GET', '/api/devices'));
-      const list = data.devices || [];
-      deviceCount = list.filter((device) => !device.revokedAt).length;
+      // Revoked devices stay in the data, but a permanent "已移除" row only adds noise: the
+      // list shows what is paired right now.
+      const list = (data.devices || []).filter((device) => !device.revokedAt);
+      deviceCount = list.length;
       el('deviceSummary').textContent = deviceCount ? deviceCount + ' 台已配对' : '还没配过设备';
 
       el('deviceListHead').textContent = deviceCount ? '已配对的设备 · ' + deviceCount + ' 台' : '已配对的设备';
@@ -769,24 +771,19 @@
 
         const value = document.createElement('span');
         value.className = 'value mono';
-        value.textContent = device.revokedAt
-          ? '已移除 · ' + device.tokenHint
-          : device.tokenHint + (device.lastSeenAt ? ' · 最近用过' : ' · 还没用过');
-        value.style.color = device.revokedAt ? 'var(--text-faint)' : '';
+        value.textContent = device.tokenHint + (device.lastSeenAt ? ' · 最近用过' : ' · 还没用过');
 
         const actions = document.createElement('span');
         actions.className = 'actions';
-        if (!device.revokedAt) {
-          const revoke = document.createElement('button');
-          revoke.className = 'link';
-          revoke.textContent = '移除';
-          revoke.addEventListener('click', () => {
-            pendingRevoke = device;
-            el('revokeLead').textContent = '「' + device.name + '」移除之后要重新扫码才能连上，已经跑起来的对话不受影响。';
-            el('revokeScrim').hidden = false;
-          });
-          actions.appendChild(revoke);
-        }
+        const revoke = document.createElement('button');
+        revoke.className = 'link';
+        revoke.textContent = '移除';
+        revoke.addEventListener('click', () => {
+          pendingRevoke = device;
+          el('revokeLead').textContent = '「' + device.name + '」移除之后要重新扫码才能连上，已经跑起来的对话不受影响。';
+          el('revokeScrim').hidden = false;
+        });
+        actions.appendChild(revoke);
 
         row.append(label, value, actions);
         box.appendChild(row);

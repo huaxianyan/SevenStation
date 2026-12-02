@@ -2735,6 +2735,7 @@ function syncNativeHeader() {
       cwd,
       busy: Boolean(session && session.streaming),
       usage: el.ctxUsage.hidden ? '' : el.ctxUsage.textContent,
+      sidebar: !el.windowEl.classList.contains('sidebar-collapsed'),
       files: !el.filesBtn.hidden,
       terminal: !el.terminalBtn.hidden,
       export: !el.exportBtn.hidden,
@@ -2764,6 +2765,9 @@ window.__SSRun = (action) => {
     case 'newSession': newSession(); break;
     case 'sidebar':
       setSidebar(el.windowEl.classList.contains('sidebar-collapsed'));
+      break;
+    case 'closeSidebar':
+      if (!el.windowEl.classList.contains('sidebar-collapsed')) setSidebar(false);
       break;
     default: break;
   }
@@ -4465,6 +4469,9 @@ function setSidebar(open) {
     localStorage.setItem('sevenstation.sidebar', open ? '1' : '0');
   } catch {
   }
+  // The native back button closes the drawer before it leaves the app, so the shell needs to
+  // know whether the drawer is open.
+  syncNativeHeader();
 }
 
 // Phone: the sidebar is a drawer covering the thread, so it has to close on its own.

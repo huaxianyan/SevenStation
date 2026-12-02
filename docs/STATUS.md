@@ -1,5 +1,16 @@
 # 进度
 
+## STATUS-127：侧栏开着时返回键先收侧栏；设备列表只留未移除的（2026-12-02）
+
+**返回键**。侧栏是页面里的 DOM 状态，原生那层看不见，所以按返回直接退出了 app。现在页面在
+`syncNativeHeader()` 里多推一个 `sidebar` 字段（`setSidebar()` 每次变化都推一次），原生 `BackHandler`
+的顺序改成：设置页 → 侧栏（调 `__SSRun('closeSidebar')`）→ WebView 历史 → `finish()`。
+真机验证：抽屉开着按返回只收抽屉、app 不退；再按一次才退出。
+
+**设备列表**。Control 的「添加设备」原来把撤销过的设备也列出来，每台一行「已移除 · xxx」。
+生产上三条记录里两条是已移除的。现在 `loadDevices()` 先 `filter(device => !device.revokedAt)`，
+列表与计数都只算当前在用的。
+
 ## STATUS-126：装 Core 不会关掉旧 Control（2026-12-02）
 
 用户装新包时发现托盘里的 Control 还在跑。安装日志里是这样：

@@ -91,13 +91,14 @@ fun WebScreen(
         }
     }
 
-    // Back closes the settings screen, then walks the web history, and finally leaves the app:
-    // once paired, the pairing page is only reachable through "重新配对"
+    // Back closes the settings screen, then the drawer, then walks the web history, and finally
+    // leaves the app: once paired, the pairing page is only reachable through "重新配对"
     // (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
     BackHandler(enabled = true) {
         val view = webView
         when {
             settingsOpen -> settingsOpen = false
+            header.sidebar -> view?.evaluateJavascript("window.__SSRun && window.__SSRun('closeSidebar')", null)
             view != null && view.canGoBack() -> view.goBack()
             else -> context.findActivity()?.finish()
         }

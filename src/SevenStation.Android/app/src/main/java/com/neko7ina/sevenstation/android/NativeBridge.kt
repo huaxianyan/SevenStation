@@ -13,6 +13,8 @@ data class HeaderState(
     val workspace: String = "",
     val busy: Boolean = false,
     val usage: String = "",
+    /* The drawer lives in the page, so the back button needs to be told when it is open. */
+    val sidebar: Boolean = false,
     val files: Boolean = false,
     val terminal: Boolean = false,
     val export: Boolean = false,
@@ -77,6 +79,7 @@ class NativeBridge(
             workspace = json.optString("cwd"),
             busy = json.optBoolean("busy"),
             usage = json.optString("usage"),
+            sidebar = json.optBoolean("sidebar"),
             files = json.optBoolean("files"),
             terminal = json.optBoolean("terminal"),
             export = json.optBoolean("export"),
