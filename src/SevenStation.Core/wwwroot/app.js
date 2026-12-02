@@ -1062,6 +1062,7 @@ function confirmDelete(conversation) {
     send({ type: 'delete_conversation', id: conversation.id });
     if (app.currentKey === conversation.id) {
       app.currentKey = null;
+      rememberConversation(null);
       app.attachments = [];
       renderAttachments();
       app.sessions = app.sessions.filter((item) => item.id !== conversation.id);
@@ -3559,9 +3560,35 @@ function showWorkspace(hasSession) {
 
 /* ---- Conversation flow ---- */
 
+function rememberConversation(key) {
+  try {
+    if (key) localStorage.setItem('sevenstation.lastConversation', key);
+    else localStorage.removeItem('sevenstation.lastConversation');
+  } catch {
+  }
+}
+
+// Each client keeps its own last conversation in localStorage: desktop and phone must not
+// pull each other around. Runs once, after the first list arrives.
+function restoreLastConversation() {
+  if (app.restoredConversation) return;
+  app.restoredConversation = true;
+  if (app.currentKey) return;
+  let last = null;
+  try {
+    last = localStorage.getItem('sevenstation.lastConversation');
+  } catch {
+  }
+  if (!last) return;
+  const conversation = app.sessions.find((item) => item.id === last);
+  if (conversation) openSession(conversation);
+}
+
 function openSession(conversation) {
   if (!conversation || !conversation.id) return;
+  rememberConversation(conversation.id);
   switchView('chat');
+  if (isNarrow()) setSidebar(false);
   rememberDraft();
   const known = app.byKey.get(conversation.id);
   if (known) {
@@ -3585,7 +3612,16 @@ function openSession(conversation) {
 }
 
 function newSession() {
-  askCwd();
+  switchView('chat');
+  closeModal();
+  if (isNarrow()) setSidebar(false);
+  rememberDraft();
+  app.currentKey = null;
+  showWorkspace(false);
+  renderHeader();
+  renderComposerState();
+  renderSessionList();
+  el.input.focus();
 }
 
 /**
@@ -4210,10 +4246,11 @@ function shortWhen(ms) {
     : String(date.getFullYear());
 }
 
-function askCwd() {
+function askCwd(onPick) {
+  const done = typeof onPick === 'function' ? onPick : startSession;
   if (shell) {
     pickFolder(app.cwdDraft || app.lastCwd || app.activeCwd || '', (picked) => {
-      if (picked) startSession(picked);
+      if (picked) done(picked);
     });
     return;
   }
@@ -4243,7 +4280,7 @@ function askCwd() {
     pickFolder(input.value, (picked) => {
       if (!picked) return;
       app.cwdDraft = picked;
-      askCwd();
+      askCwd(done);
     });
   });
   inputRow.appendChild(browse);
@@ -4299,9 +4336,15 @@ function askCwd() {
   const start = document.createElement('button');
   start.className = 'primary-btn';
   start.textContent = '开始';
-  start.addEventListener('click', () => startSession(input.value.trim()));
+  const pick = () => {
+    const value = input.value.trim();
+    if (!value) return;
+    closeModal();
+    done(value);
+  };
+  start.addEventListener('click', pick);
   input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') startSession(input.value.trim());
+    if (event.key === 'Enter') pick();
   });
   actions.appendChild(cancel);
   actions.appendChild(start);
@@ -4333,6 +4376,12 @@ function setSidebar(open) {
     localStorage.setItem('sevenstation.sidebar', open ? '1' : '0');
   } catch {
   }
+}
+
+// Phone: the sidebar is a drawer covering the thread, so it has to close on its own.
+// Keep the breakpoint in sync with the media query in styles.css.
+function isNarrow() {
+  return window.matchMedia('(max-width: 860px)').matches;
 }
 
 el.collapseBtn.addEventListener('click', () => setSidebar(false));
@@ -5607,8 +5656,12 @@ el.newSessionBtn.addEventListener('click', () => {
   newSession();
 });
 el.emptyNewBtn.addEventListener('click', () => {
-  switchView('chat');
-  newSession();
+  askCwd((dir) => {
+    if (!dir) return;
+    app.lastCwd = dir;
+    app.activeCwd = dir;
+    renderHeader();
+  });
 });
 el.sessionTitle.addEventListener('dblclick', () => {
   const session = current();
@@ -5826,7 +5879,7 @@ document.addEventListener('keydown', (event) => {
 
   if (key === 'k') {
     event.preventDefault();
-    askCwd();
+    newSession();
     return;
   }
 
@@ -7074,6 +7127,7 @@ function dispatch(message) {
       }
       syncStreamingFromList(app.sessions);
       renderSessionList();
+      restoreLastConversation();
       // Rebuilding the list does not scroll back to the top by itself; right after sending, restore it once, otherwise an old conversation further down hides your own message.
       if (app.pendingListTop) {
         app.pendingListTop = false;
@@ -7309,6 +7363,7 @@ function onSessionState(message) {
   rememberDraft();
   app.byKey.set(key, session);
   app.currentKey = key;
+  rememberConversation(key);
   restoreDraft(key);
   app.activeCwd = cwd;
   syncCompactionToasts();
