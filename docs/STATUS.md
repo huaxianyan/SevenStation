@@ -1,5 +1,31 @@
 # 进度
 
+## STATUS-121：Android 顶栏改原生（2026-12-02）
+
+手机上顶栏一行塞了面包屑、上下文占用和四个图标，被压成 `帮…`。用户定的路线是渐进原生化：
+最终全会原生，先把壳（顶栏、设置页）搬走，内容层继续用 Web。这轮先做顶栏，把双向桥跑通。
+
+- **Web 侧**：检测 `window.SSNative`，有就加 `native-shell` 类，CSS 把 `.topbar` 藏起来；
+  `syncNativeHeader()` 在 `renderHeader()` / `renderComposerState()` 里推送标题、工作区、是否工作中、
+  上下文占用、主题、哪几个动作可用；`window.__SSRun(action)` 接收原生回传的动作。
+- **Android 侧**：`NativeBridge.kt` 注入成 `SSNative`，`NativeTopBar.kt` 用 Compose 画顶栏，
+  左边开抽屉、中间标题+工作区、右边 `⋯` 菜单（上下文、压缩、文件、终端、导出、新建对话）。
+
+两个容易踩的点：
+
+- **`WebView.url` 在 JavaBridge 线程读不可靠**，第一次接上去时状态一直同步不过来（顶栏恒为「新对话」）。
+  改成在 `onPageStarted` 里把 host 存进 `NativeBridge`（`@Volatile`），信任判定用那份。
+- **原生顶栏不能直接跟 Material 配色**：系统深色时贴浅色页面会很穿。颜色改为直接取 `styles.css` 的调色板
+  （`#f7f7f9`/`#17181b`、文字 `#1a1a1d`/`#ecedf0`），菜单的 `containerColor` 与 `MenuDefaults.itemColors` 也一起覆盖。
+
+另外 `material3` 不传递图标包，用 `Icons.Filled.*` 要显式加 `androidx.compose.material:material-icons-core`。
+
+真机验证：标题与工作区跟随会话变化、浅色页面配浅色顶栏、`⋯` 菜单项能驱动页面（点「新建对话」真的回到空态）、
+`≡` 能打开 Web 侧栏。目前抽屉从顶栏下方展开，没有盖住顶栏，先留着。
+
+下一步：设置页原生（手机版只留外观、连接、Agent、最近工作区），设置改存原生侧。
+
+
 ## STATUS-120：新建对话改走空态，客户端各自记住上次会话（2026-12-02）
 
 用户提两条：打开客户端直接进上次那次对话，但**每个客户端记自己的，不要互相干扰**；

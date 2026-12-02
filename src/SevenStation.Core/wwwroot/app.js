@@ -7,6 +7,10 @@
  * shell appends it to the URL, phones pass it manually.
  * ------------------------------------------------------------------ */
 
+/* Android injects SSNative: the header and settings then live in Compose and the page keeps only the thread. */
+const nativeShell = window.SSNative || null;
+if (nativeShell) document.documentElement.classList.add('native-shell');
+
 /* UI preferences: local to this device, they do not follow you. */
 const prefs = { interrupt: false, notifyDone: true, workFlat: false, thinkItalic: false };
 try {
@@ -2706,7 +2710,52 @@ function renderHeader() {
   el.terminalBtn.hidden = false;
   el.filesBtn.hidden = false;
   renderContext();
+  syncNativeHeader();
 }
+
+/* ---- Native shell (Android) ---- */
+
+// Compose draws the top bar, so it needs the same facts the page header has: title, workspace,
+// whether a turn is running, and which actions currently apply.
+function syncNativeHeader() {
+  if (!nativeShell) return;
+  const session = current();
+  const state = session ? session.state || {} : {};
+  const firstUser = session ? session.items.find((item) => item.kind === 'user') : null;
+  const title = session
+    ? state.sessionName || (firstUser && firstUser.text ? firstUser.text.split('\n')[0] : '') || '新对话'
+    : '新对话';
+  const cwd = session ? session.cwd || '' : app.lastCwd || app.activeCwd || '';
+  try {
+    nativeShell.syncState(JSON.stringify({
+      title,
+      cwd,
+      busy: Boolean(session && session.streaming),
+      usage: el.ctxUsage.hidden ? '' : el.ctxUsage.textContent,
+      theme: document.documentElement.dataset.theme || '',
+      files: !el.filesBtn.hidden,
+      terminal: !el.terminalBtn.hidden,
+      export: !el.exportBtn.hidden,
+      compact: !el.compactBtn.hidden,
+    }));
+  } catch {
+  }
+}
+
+// Actions the native top bar sends back into the page.
+window.__SSRun = (action) => {
+  switch (action) {
+    case 'files': el.filesBtn.click(); break;
+    case 'terminal': el.terminalBtn.click(); break;
+    case 'export': el.exportBtn.click(); break;
+    case 'compact': el.compactBtn.click(); break;
+    case 'newSession': newSession(); break;
+    case 'sidebar':
+      setSidebar(el.windowEl.classList.contains('sidebar-collapsed'));
+      break;
+    default: break;
+  }
+};
 
 /* ---- Model selection ---- */
 
@@ -3491,6 +3540,7 @@ function renderComposerState() {
   el.sendBtn.title = streaming ? '停止' : '发送';
   el.sendBtn.classList.toggle('stop', streaming);
   updateSendReady();
+  syncNativeHeader();
   if (streaming) {
     startWorkTicker();
   } else {

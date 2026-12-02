@@ -9,6 +9,10 @@ import android.net.Uri
  * and typing both end up here.
  */
 data class WebTarget(val baseUrl: String, val token: String) {
+    /** Host the WebView is allowed to stay on; the native bridge only trusts this one. */
+    val host: String
+        get() = runCatching { Uri.parse(baseUrl).host }.getOrNull().orEmpty()
+
     /** Page address. The Core static page identifies the caller by `?token=`. */
     val pageUrl: String
         get() = baseUrl.trimEnd('/') + "/?token=" + Uri.encode(token)
