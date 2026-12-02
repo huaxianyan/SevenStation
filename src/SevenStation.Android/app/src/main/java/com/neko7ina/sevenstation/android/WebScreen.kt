@@ -1,26 +1,40 @@
 package com.neko7ina.sevenstation.android
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 
 /**
@@ -32,10 +46,25 @@ import androidx.compose.ui.viewinterop.AndroidView
 fun WebScreen(
     target: WebTarget,
     onLeave: () -> Unit,
+    onReset: () -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
+
+    // Android 17 gates every LAN connection behind ACCESS_LOCAL_NETWORK; without it a WebView load fails with net::ERR_LOCAL_NETWORK_PERMISSION_MISSING.
+    val context = LocalContext.current
+    val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
+    val lacksLocalNetwork = asksLocalNetwork &&
+        context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
+    val permission =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) webView?.reload()
+        }
+
+    LaunchedEffect(Unit) {
+        if (lacksLocalNetwork) permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+    }
 
     // Back goes through the web history first, then returns to the pairing page (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
     BackHandler(enabled = true) {
@@ -115,14 +144,44 @@ fun WebScreen(
         }
 
         failure?.let { message ->
-            Text(
-                text = "打不开 ${target.baseUrl}\n$message",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
+            val blocked = message.contains("LOCAL_NETWORK")
+            Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .safeDrawingPadding(),
-            )
+                    .safeDrawingPadding()
+                    .padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "打不开 ${target.baseUrl}",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = if (blocked) {
+                        "连本地网络需要授权，点下面的按钮，允许之后就能连上。"
+                    } else {
+                        message
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                Row(modifier = Modifier.padding(top = 20.dp)) {
+                    if (blocked) {
+                        Button(onClick = { permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
+                            Text("授权")
+                        }
+                    } else {
+                        Button(onClick = { webView?.reload() }) {
+                            Text("重试")
+                        }
+                    }
+                    TextButton(onClick = onReset, modifier = Modifier.padding(start = 8.dp)) {
+                        Text("重新配对")
+                    }
+                }
+            }
         }
     }
 }

@@ -1,5 +1,30 @@
 # 进度
 
+## STATUS-119：Android 扫码配对真机打通（2026-12-02）
+
+用户扫屏幕上的二维码，全链路走通了：识别 → 存配对 → 打开 WebView → 申请本地网络权限 → 页面加载 → WebSocket 鉴权通过（左下「已连接」）。
+临时 Core 跑在 `work/android-test/home`、绑 `192.168.7.230:8899`；**撤掉 `adb reverse` 后仍显示已连接**，证明是 Wi-Fi 直连，不依赖 USB。
+
+过程中挖出三个真问题，都改了：
+
+- **Android 17（API 37）的 `ACCESS_LOCAL_NETWORK`**：targetSdk 37 的 App 必须声明并运行时申请，否则 WebView 直接报
+  `net::ERR_LOCAL_NETWORK_PERMISSION_MISSING`，底层 TCP 表现为**超时**（不是拒绝），很容易误判成防火墙或服务没起。
+  现在 `AndroidManifest.xml` 声明了，`WebScreen` 进入时自动申请、授权后 reload，错误页在识别到该错误时给「授权」按钮。
+- **`allowBackup` 默认 true 会把配对令牌备份到云端**：`pm clear` 之后 `core.base`/`core.token` 自己回来就是证据。
+  改成 `false` 并加了 `res/xml/data_extraction_rules.xml`（云备份与设备迁移都排除 sharedpref）。
+- **错误态没有出口**：原来只有一行「打不开 …」，用户只能按返回键脱身。现在给「重试」和「重新配对」（后者会清掉配对记录）。
+
+**环境侧的坑（不是产品问题，但会让人卡住）**：Windows 防火墙里有两组 `SevenStation.Core` 规则——`Allow/Private` 与 `Block/Public`，
+后者是以前弹窗时点了「取消」记下的，而这块以太网被判成 **Public**，于是局域网入站全被拦。测试期间临时禁用 `Block/Public`、
+加一条只放行 `192.168.7.0/24` 的入站规则；`Allow/Private` 测完已恢复启用。
+另外手机开着 FlClash 的全局 VPN 时会给出 `ERR_EMPTY_RESPONSE`（代理接了连接再关掉），排查时先关 VPN。
+
+**本机其实早就有 JDK 17**：`C:\Users\7inaBranford\scoop\apps\temurin17-jdk\current`（Temurin 17.0.20.1），`JAVA_HOME` 也配好了。
+之前为了编译 Android 下载到 `work/jdk17x` 的那份（305MB）已删，`assembleDebug` 用系统 JDK 重新跑过，正常。
+
+验证还剩一件：扫码必须真人拿手机对着屏幕，adb 无法模拟相机。
+
+
 ## STATUS-118：全仓代码注释按新标准整理（2026-12-02）
 
 用户给了三条判据，比原来「默认不写、只用英文」更细：

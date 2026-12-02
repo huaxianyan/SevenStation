@@ -61,6 +61,11 @@ class MainActivity : ComponentActivity() {
                                     goingBack = true
                                     screen = Screen.Pair
                                 },
+                                onReset = {
+                                    store.target = null
+                                    goingBack = true
+                                    screen = Screen.Pair
+                                },
                             )
                         }
                     }
