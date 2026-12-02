@@ -1,5 +1,25 @@
 # 进度
 
+## STATUS-117：v0.5.25 已发布（2026-12-02）
+
+从 v0.4.1 以来第一次发版，中间 139 条提交。标签 `v0.5.25`，Release 标题就是标签，
+两个 setup.exe 加各自的 .sha256 放在同一次发布里：
+
+https://github.com/huaxianyan/SevenStation/releases/tag/v0.5.25
+
+- 正文 = `docs/release-notes/v0.5.25.md`（32 行，门禁通过）+ `build/release/v0.5.25.md` 里的构建信息表
+- 发布说明按「新功能 / 问题修复」分开写，把 0.4.1 以来的累积讲清楚了
+- 覆盖升级兼容 0.4.1 及之后；数据目录不动
+
+**下次发版照这个流程**：改版本号（Core csproj + 两个 Cargo.toml/lock）→ 写 `docs/release-notes/v<版本>.md`
+→ 跑 `build-installer-center.ps1` 与 `build-installer-client.ps1`（**别加 -SkipPublish**，见 STATUS-116）
+→ 生成 `build/release/v<版本>.md`（说明 + 构建信息表，注意反斜杠别被当成转义）→
+`git tag -a v<版本>` 并推送 → `gh release create ... --verify-tag --title "v<版本>" --notes-file build/release/v<版本>.md`。
+
+**拼构建信息表时踩了一次转义坑**：Python 三引号里写 `%ProgramData%\SevenStation.Core	oken.txt`，
+`	` 变成制表符，表里成了 `oken.txt`。写带反斜杠的正文要么用 `chr(92)` 拼，要么写完 `grep` 检查一遍。
+
+
 ## STATUS-116：0.5.24 首次打包把服务装丢，已修复（2026-12-02）
 
 用户装 0.5.24 后 Core 起不来。现象是服务根本不存在，`C:\Program Files\SevenStation Core`
