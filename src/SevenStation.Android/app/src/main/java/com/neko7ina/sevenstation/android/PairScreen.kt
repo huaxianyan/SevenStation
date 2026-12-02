@@ -33,8 +33,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 
 /**
- * First screen before a Core is connected: type the address and token (scanning comes in the
- * next step). Native Material 3, not mixed with the web visual language.
+ * First screen before a Core is connected: type the address and token, or scan the QR code shown
+ * by Control. Native Material 3, not mixed with the web visual language.
  */
 @Composable
 fun PairScreen(
@@ -45,9 +45,23 @@ fun PairScreen(
     var address by rememberSaveable { mutableStateOf(initial?.baseUrl ?: "") }
     var token by rememberSaveable { mutableStateOf(initial?.token ?: "") }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    var scanning by rememberSaveable { mutableStateOf(false) }
 
     val invalidText = stringResource(R.string.pair_invalid)
     val emptyText = stringResource(R.string.pair_empty)
+    val scanInvalidText = stringResource(R.string.scan_invalid)
+
+    if (scanning) {
+        QrScanner(
+            onScanned = { raw ->
+                scanning = false
+                val target = WebTarget.parse(raw)
+                if (target == null) problem = scanInvalidText else onConnect(target)
+            },
+            onCancel = { scanning = false },
+        )
+        return
+    }
 
     Column(
         modifier = Modifier
@@ -144,8 +158,11 @@ fun PairScreen(
             Spacer(Modifier.height(8.dp))
 
             FilledTonalButton(
-                onClick = { /* 扫码下一步接上 */ },
-                enabled = false,
+                onClick = {
+                    focus.clearFocus()
+                    problem = null
+                    scanning = true
+                },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.pair_scan))
