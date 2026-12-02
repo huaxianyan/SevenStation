@@ -1,4 +1,4 @@
-// 更新提示：有新版才露，点在「稍后」只管这一次打开，没有更新就完全不出声。
+// Update notice: only shown when something is new; "later" silences this open only; nothing at all when everything is current.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
@@ -31,11 +31,11 @@ const piUpdate = {
   ],
 };
 
-// 一开始什么都没有：不露提示条，也不露侧栏图标。
+// Nothing at first: no strip and no sidebar mark.
 ok(strip().hidden, '还没查过的时候不露提示条');
 ok(navIcon(), '还没查过的时候侧栏没有标记');
 
-// 有新版：一条提示条，说人话，不用内部术语。
+// New version available: one strip, in plain words, no internal jargon.
 window.__dispatch(piUpdate);
 ok(!strip().hidden, '查到 Pi 有新版就露出来');
 ok(text().includes('1.5.2 → 1.6.0'), '提示条里写着从哪个版本到哪个版本：' + text());
@@ -43,14 +43,14 @@ ok(text().includes('1 个扩展'), '顺带说清还有几个扩展：' + text())
 ok(!/冒烟|registry|PATH|semver/.test(text()), '提示条里不出现内部术语');
 ok(!navIcon(), '侧栏「扩展」前面出现升级标记');
 
-// 「稍后」只压住这一次打开，侧栏那个标记还在（它说的是事实）。
+// "Later" silences this open only; the sidebar mark stays (it states a fact).
 button('updLater').click();
 ok(strip().hidden, '点「稍后」提示条收起来');
 window.__dispatch(piUpdate);
 ok(strip().hidden, '同一轮里再收到推送也不再弹');
 ok(!navIcon(), '侧栏标记不受「稍后」影响');
 
-// 全是最新：什么都不露。
+// All current: nothing shown.
 window.__dispatch({
   type: 'updates',
   checkedAt: '2026-11-22T17:00:00.000Z',
@@ -59,7 +59,7 @@ window.__dispatch({
 });
 ok(navIcon(), '都没更新时侧栏标记收起来');
 
-// 只有扩展有更新：不提 Pi。（换一轮：重开客户端，「稍后」就不再管用）
+// Only an extension has an update: do not mention Pi. (New round: reopening the client makes "later" expire)
 window.__undismiss();
 window.__dispatch({
   type: 'updates',
@@ -73,7 +73,7 @@ window.__dispatch({
 ok(text() === '2 个扩展有新版本', '只有扩展有更新时只说扩展：' + text());
 ok(!navIcon(), '侧栏标记亮着');
 
-// 设置页的运行时卡片：版本、徽标、可更新清单。
+// Runtime card in settings: version, badge, updatable list.
 window.__switchView('settings');
 const card = document.getElementById('runtimeCard');
 ok(Boolean(card), '设置页里有「运行时」卡片');
@@ -87,8 +87,7 @@ ok(rows.some((line) => line.includes('1.0.0') && line.includes('1.1.0')), '清�
 const check = [...card.querySelectorAll('button')].find((node) => node.textContent.includes('检查'));
 ok(Boolean(check), '卡片上有个「检查更新」');
 
-// 模型目录那一行：有缓存就说清楚多少条、什么时候取的。
-// 重画会把整张卡片换掉，这里每次现查。
+// Model catalog row: when cached, say how many entries and when they were fetched. Redrawing replaces the whole card, so it is looked up fresh here.
 const fresh = () => document.getElementById('runtimeCard');
 const modelRow = () => [...fresh().querySelectorAll('.kv-row')]
   .find((row) => row.querySelector('.kv-key').textContent === '模型目录');
@@ -106,8 +105,7 @@ const refetch = [...fresh().querySelectorAll('button')].find((node) => node.text
 ok(Boolean(refetch), '有个重取模型的按钮');
 ok(refetch.disabled, '没有打开的对话时按钮按住（取清单要问 Pi）');
 
-// 点过「重取模型」之后卡片必须还能画：这里曾经引用了一个不存在的函数，
-// 一点就抛异常，设置页从「运行时」那张卡片开始整段消失。
+// The card must still render after "re-fetch models": this once referenced a function that did not exist, threw on click, and everything from the runtime card down vanished from settings.
 const session = window.__session('c-models', [
   { provider: 'magpie', id: 'auto/deepseek-v4.1-flash', name: 'DeepSeek' },
   { provider: 'magpie', id: 'auto/glm-5.2', name: 'GLM' },
