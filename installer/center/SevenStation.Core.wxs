@@ -1,12 +1,10 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<!--
-  Seven Station Core 的安装程序（MSI）。
-
-  Seven Station Core 是机器级的东西：装到 Program Files，注册成 Windows 服务，开机自己起来。
-  不用便携版——双击 exe 一跑了之的形态没法保证服务、开机启动和升级。
-  数据不放在安装目录：%ProgramData%\SevenStation.Core\（配置、令牌、对话库、日志），
-  卸载时留在原处，重装或升级接得上。
--->
+<!-- Installer (MSI) for Seven Station Core.
+     Core is machine-wide: it goes into Program Files, registers as a Windows service and
+     starts at boot. No portable mode - a double-clicked exe cannot guarantee the service,
+     autostart and upgrades. Data does not live in the install directory:
+     %ProgramData%\SevenStation.Core\ (config, token, conversation database, logs) stays
+     there on uninstall, so reinstall or upgrade picks it up. -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -23,12 +21,11 @@
 
     <SummaryInformation Description="Seven Station Core：为客户端提供对话与 Agent 服务。" />
 
-    <!--
-      装之前把还在跑的都结束掉：文件被占用时 Windows Installer 会跳过替换，装完等于没装。
-      服务由下面的 ServiceControl 停；托盘里的 Control 点关闭只会缩回托盘、不会退出，
-      便携方式跑的 Core 也没人管，所以统一用 taskkill 收掉。
-      /T 连 Pi 子进程一起带走，别留一个孤儿 node 占着会话。
-    -->
+    <!-- Kill anything still running before installing: Windows Installer skips a file that is
+         in use, which means nothing was really installed. The service is stopped by
+         ServiceControl below; Control in the tray only hides on close and never exits, and a
+         portable Core has nobody to stop it, so taskkill is used for both. /T takes the Pi
+         children too - no orphaned node may keep holding the session. -->
     <Property Id="KillRunningOnInstall"
               Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.Control.exe /IM SevenStation.Core.exe" />
     <Property Id="KillRunningOnRemove"
@@ -38,8 +35,8 @@
     <CustomAction Id="KillRunningOnRemove" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="immediate" Return="ignore" />
 
-    <!-- 卸载时把执行代理的登录任务一起带走：任务留着也只会指向一个不存在的 exe。
-         任务名要和 Seven Station Control 建的那个一致。 -->
+    <!-- Uninstall removes the execution proxy logon task as well: a leftover task only points
+         at an exe that no longer exists. The task name must match the one Control creates. -->
     <Property Id="RemoveRunnerTask"
               Value="&quot;[System64Folder]schtasks.exe&quot; /delete /tn &quot;SevenStation Core Runner&quot; /f" />
     <CustomAction Id="RemoveRunnerTask" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
@@ -51,11 +48,11 @@
       <Custom Action="KillRunningOnRemove" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
     </InstallExecuteSequence>
 
-    <!-- 「应用和功能」里那一项的图标 -->
+    <!-- Icon of the "Apps & features" entry -->
     <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
-    <!-- 升级时先停服务再换文件；旧版本自动卸掉。 -->
+    <!-- Stop the service before replacing files; the old version is uninstalled automatically. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已经装了更新的版本，请先卸载再装旧版。" Schedule="afterInstallValidate" />
     <MediaTemplate EmbedCab="yes" />
 
@@ -63,7 +60,7 @@
       <Directory Id="INSTALLFOLDER" Name="SevenStation Core" />
     </StandardDirectory>
 
-    <!-- 主程序本体。服务要指向它，所以单独一个组件、KeyPath 就是 exe。 -->
+    <!-- The main program. The service points at it, so it gets its own component with the exe as KeyPath. -->
     <Component Id="CoreExecutable" Directory="INSTALLFOLDER" Guid="*">
       <File Id="CoreExe" Source="$(var.PublishDir)\SevenStation.Core.exe" KeyPath="yes" />
 
@@ -78,27 +75,27 @@
           Account="LocalSystem"
           Vital="yes" />
 
-      <!-- 装完直接起；升级和卸载时先停；卸载时把服务摘掉。 -->
+      <!-- Start after install; stop before upgrade and uninstall; remove the service on uninstall. -->
       <ServiceControl Id="CoreServiceControl" Name="SevenStationCore"
                       Start="install" Stop="both" Remove="uninstall" Wait="yes" />
     </Component>
 
-    <!-- 运行时与前端。逐个列太脆，按目录收。 -->
+    <!-- Runtime and front-end. Listing every file is brittle, so collect by directory. -->
     <ComponentGroup Id="CorePayload" Directory="INSTALLFOLDER">
       <Files Include="$(var.PublishDir)\*.dll" />
       <Files Include="$(var.PublishDir)\*.json" />
       <Files Include="$(var.PublishDir)\wwwroot\**" Subdirectory="wwwroot" />
-      <!-- 给 Pi 的界面说明与纪律扩展：少了这两个，注入与路径改写在装好的机器上全都不生效。 -->
+      <!-- The UI guide and the discipline extension for Pi: without these two, prompt injection and path rewriting do nothing on an installed machine. -->
       <Files Include="$(var.PublishDir)\Agents\**" Subdirectory="Agents" />
     </ComponentGroup>
 
-    <!-- Seven Station Control：跟 Seven Station Core 装在一起，用来开停服务、看日志、改监听地址（DECISIONS D9）。 -->
+    <!-- Control ships with Core to start/stop the service, read logs and change the listen address (DECISIONS D9). -->
     <Component Id="ControlExecutable" Directory="INSTALLFOLDER" Guid="*">
-      <!-- 装到安装目录时按产品名命名，别留 cargo 的 sevenstation-control.exe -->
+      <!-- Name it after the product inside the install directory; do not keep cargo's sevenstation-control.exe. -->
       <File Id="ControlExe" Source="$(var.ControlExe)" Name="SevenStation.Control.exe" KeyPath="yes" />
     </Component>
 
-    <!-- 开始菜单：打开 Seven Station Core 页面（带令牌）、打开配置、Seven Station Control。 -->
+    <!-- Start menu: open the Core page (with token), open the config, start Control. -->
     <Component Id="StartMenuShortcuts" Directory="ProgramMenuFolder" Guid="892982fe-e529-4982-82cb-454e868408ea">
       <File Id="OpenCenterCmd" Source="payload\open-page.cmd" />
       <File Id="OpenSettingsCmd" Source="payload\open-settings.cmd" />
@@ -108,16 +105,16 @@
       <RemoveFolder Id="RemoveShortcuts" On="uninstall" />
     </Component>
 
-    <!-- 双击 MSI 要有个向导：说明、进度、完成。没有 UI 时 Windows Installer 一个窗都不留。 -->
-    <!-- 许可页：WixUI 自带的是一段假文字，换成仓库里的 GPL 说明。 -->
+    <!-- Double-clicking the MSI needs a wizard: welcome, progress, finish. Without UI Windows Installer shows no window at all. -->
+    <!-- Licence page: the WixUI default is placeholder text, replaced with the GPL notice from the repository. -->
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
-    <!-- 向导画面：顶栏和对话框底图都是自己生成的（design/make-installer-art.py） -->
+    <!-- Wizard art: the header and dialog background are generated (design/make-installer-art.py). -->
     <WixVariable Id="WixUIBannerBmp" Value="$(var.AssetsDir)\banner.bmp" />
     <WixVariable Id="WixUIDialogBmp" Value="$(var.AssetsDir)\dialog.bmp" />
 
     <ui:WixUI Id="WixUI_Minimal" />
 
-    <!-- 完成页勾上就叫 Seven Station Control 起来：装完就能拿到地址和令牌去配别的设备。 -->
+    <!-- Ticking the finish page starts Control: right after install you can read the address and token to set up other devices. -->
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="打开 Seven Station Control" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <CustomAction Id="LaunchControl" FileRef="ControlExe" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
@@ -132,6 +129,6 @@
       <ComponentGroupRef Id="CorePayload" />
     </Feature>
 
-    <!-- 数据目录不归安装程序管：卸载后留着，重装接得上。 -->
+    <!-- The data directory is not the installer's business: it stays after uninstall so a reinstall picks up. -->
   </Package>
 </Wix>

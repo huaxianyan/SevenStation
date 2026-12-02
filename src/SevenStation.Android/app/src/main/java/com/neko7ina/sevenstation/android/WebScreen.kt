@@ -37,7 +37,7 @@ fun WebScreen(
     var loading by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
 
-    // 返回键先退网页历史，退到头再回配对页（targetSdk 36 起 onBackPressed 不再被调用，这里走兼容路径）。
+    // Back goes through the web history first, then returns to the pairing page (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
     BackHandler(enabled = true) {
         val view = webView
         if (view != null && view.canGoBack()) view.goBack() else onLeave()
@@ -67,8 +67,7 @@ fun WebScreen(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
-                    // 别让网页自己开新窗口：桌面壳在这上面踩过（Tauri 不接 NewWindowRequested），
-                    // 统一改成在同一个 WebView 里跳。
+                    // Never let the page open a new window: the desktop shell got burned by this (Tauri ignores NewWindowRequested), so navigation stays in the same WebView.
                     settings.setSupportMultipleWindows(false)
                     settings.userAgentString = settings.userAgentString + " SevenStationAndroid/0.1.0"
 
@@ -87,7 +86,7 @@ fun WebScreen(
                             request: WebResourceRequest?,
                             error: android.webkit.WebResourceError?,
                         ) {
-                            // 只报主文档的失败，子资源失败不影响页面。
+                            // Only main-document failures are reported; a failing subresource does not affect the page.
                             if (request?.isForMainFrame == true) {
                                 loading = false
                                 failure = error?.description?.toString()
@@ -99,7 +98,7 @@ fun WebScreen(
                             request: WebResourceRequest,
                         ): Boolean {
                             val host = request.url.host ?: return true
-                            // 只放行私网与非 http(s) 之外的 scheme 一律交回系统。
+                            // Only private networks are allowed; anything that is not http(s) goes back to the system.
                             return !WebTarget.isPrivateHost(host)
                         }
                     }

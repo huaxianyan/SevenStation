@@ -3,19 +3,20 @@ package com.neko7ina.sevenstation.android
 import android.net.Uri
 
 /**
- * 一台 Seven Station Core 的地址与令牌。
+ * Address and token of one Seven Station Core.
  *
- * 二维码里装的就是一条完整地址（`http://192.168.1.5:8787/?token=...`），扫码和手输最后都归到这里。
+ * The QR code carries a complete address (`http://192.168.1.5:8787/?token=...`); scanning
+ * and typing both end up here.
  */
 data class WebTarget(val baseUrl: String, val token: String) {
-    /** 页面地址。Core 的静态页靠 `?token=` 认人。 */
+    /** Page address. The Core static page identifies the caller by `?token=`. */
     val pageUrl: String
         get() = baseUrl.trimEnd('/') + "/?token=" + Uri.encode(token)
 
     companion object {
         const val DEFAULT_PORT = 8787
 
-        /** 扫码 / 粘贴得到的一条完整地址。 */
+        /** One complete address from scanning or pasting. */
         fun parse(raw: String): WebTarget? {
             val text = raw.trim()
             if (text.isEmpty()) return null
@@ -28,7 +29,7 @@ data class WebTarget(val baseUrl: String, val token: String) {
             return WebTarget(originOf(uri, host), token)
         }
 
-        /** 手输：地址可以不带协议、也可以不带端口。 */
+        /** Typed by hand: the address may omit the scheme and the port. */
         fun fromParts(address: String, token: String): WebTarget? {
             val raw = address.trim()
             val secret = token.trim()
@@ -56,8 +57,9 @@ data class WebTarget(val baseUrl: String, val token: String) {
         }
 
         /**
-         * 只认本机与私网地址。明文 HTTP 整体放开了（地址是扫码来的，没法预先列举），
-         * 信任边界就落在这里：公网地址一律不连，免得把令牌发到外面去。
+         * Only loopback and private addresses are accepted. Plain HTTP is allowed everywhere (the
+         * address comes from a QR code and cannot be pre-listed), so the trust boundary lives here:
+         * public addresses are never connected to, so the token cannot leak outside.
          */
         fun isPrivateHost(host: String): Boolean {
             if (host.equals("localhost", ignoreCase = true)) return true
