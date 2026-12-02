@@ -1,7 +1,7 @@
-// 展开样式里的思考块：正体 + 淡灰，不用斜体。
+// 展开样式里的思考块：默认正体 + 淡灰，斜体是设置里的开关（prefs.thinkItalic）。
 //
-// 斜体的大段中文读着费劲（用户 2026-12-02 要求改掉，改用颜色和正文拉开距离）。
-// jsdom 不算样式，所以直接读 styles.css 断言那两条声明，防止以后被改回去。
+// 大段中文斜体读着费劲，所以默认不用；但有人偏好斜体，所以留了开关。
+// jsdom 不算样式，这里直接读 styles.css 断言那几条声明，防止默认值被改回去。
 const fs = require('node:fs');
 const path = require('node:path');
 const { checker } = require('./boot');

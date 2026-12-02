@@ -1810,7 +1810,7 @@ button { cursor: pointer; }
   font-family: var(--font);
   font-size: calc(14px * var(--fs-body));
   line-height: 1.75;
-  /* Muted grey separates thinking from body text. No italics: long CJK runs in italic are tiring to read. */
+  /* Muted grey separates thinking from body text. Italic is opt-in via settings (prefs.thinkItalic): long CJK runs in italic are tiring to read, but some readers prefer it. */
   color: var(--text-mute);
   white-space: pre-wrap;
   word-break: break-word;
