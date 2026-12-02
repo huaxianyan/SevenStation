@@ -1,10 +1,10 @@
 ﻿# 打 Seven Station Core 的安装程序：一个 MSI，装文件、注册服务、开机自启。
 #
-# 用法：
-# powershell -File scripts/build-installer-center.ps1 # 发布 + 打包
-# powershell -File scripts/build-installer-center.ps1 -SkipPublish # 用已有 publish 输出
+# Usage:
+#   powershell -File scripts/build-installer-center.ps1              # publish + package
+#   powershell -File scripts/build-installer-center.ps1 -SkipPublish  # reuse existing publish output
 #
-# 产物：dist/SevenStationCore-win-x64-<版本>.msi 与同名 .sha256
+# Output: dist/SevenStationCore-Setup-<version>.exe and the same-named .sha256
 param(
     [switch]$SkipPublish
 )
@@ -18,14 +18,14 @@ $publish = Join-Path $root "src/SevenStation.Core/bin/Release/net10.0/win-x64/pu
 $controlProject = Join-Path $root "src/SevenStation.Control"
 $controlExe = Join-Path $controlProject "target/release/sevenstation-control.exe"
 $assets = Join-Path $root "installer/assets"
-# Seven Station Core 的 ARP 图标用 Seven Station Control 那枚（浅底），客户端的用深底，两个放一起才分得开
+# Core ARP icon uses the Control one (light background), the client uses the dark one, so the two are distinguishable side by side.
 $iconFile = Join-Path $controlProject "icons/icon.ico"
 
-# rustup 装的 cargo 不一定在当前会话的 PATH 里。
+# A cargo installed by rustup is not necessarily on PATH in this session.
 $cargoBin = Join-Path $env:USERPROFILE ".cargo/bin"
 if (Test-Path $cargoBin) { $env:PATH = "$cargoBin;$env:PATH" }
 
-# wix 是 dotnet 全局工具，别假设它在 PATH 里。
+# wix is a dotnet global tool; do not assume it is on PATH.
 $wix = Join-Path $env:USERPROFILE ".dotnet/tools/wix.exe"
 if (-not (Test-Path $wix)) {
     throw "没找到 wix。装一下：dotnet tool install -g wix --version 5.0.2"
@@ -37,11 +37,14 @@ if (-not $match.Success) { throw "找不到版本号：$project" }
 $version = $match.Groups[1].Value.Trim()
 Write-Host "版本 $version"
 
-# MSI 判断"要不要替换文件"看的是文件版本号：目标位置已有更高版本时它会直接跳过。
-# 所以这个号必须随构建单调递增。以前用「秒数 % 60000」当第三段，会回绕——
-# 0.4.0 出过 0.4.39632.0，0.4.1 回绕成 0.4.11411.0，升级时 exe 被判定为"更旧"而没替换，
-# 组件却记成已安装，最后父目录里根本没有 SevenStation.Core.exe。
-# 现在用「年 + 月日 + 时分」四段，各段都 ≤ 65535，时间越晚值越大，且大于历史上任何一个滚动数。
+# MSI decides "replace the file or not" by file version: when a higher version is already
+# at the target it skips the whole component. The number must therefore increase
+# monotonically with every build. The old scheme used "seconds % 60000" as the third part,
+# which wrapped: 0.4.0 produced 0.4.39632.0, 0.4.1 wrapped to 0.4.11411.0, the exe counted
+# as "older" and was not replaced, while the component was recorded as installed - the
+# parent directory ended up with no SevenStation.Core.exe at all.
+# Now it is year + monthday + hourminute, each part <= 65535, later is always larger, and it
+# beats every historic rolling value.
 $now = Get-Date
 $fileVersion = '0.{0}.{1}.{2}' -f ($now.Year % 100), $now.ToString('MMdd'), $now.ToString('HHmm')
 
@@ -50,9 +53,10 @@ if (-not $SkipPublish) {
         -p:FileVersion=$fileVersion
     if ($LASTEXITCODE -ne 0) { throw "Seven Station Core 发布失败" }
 } else {
-    # -SkipPublish 只该省掉重复发布，不能省掉版本号：复用别处（build-release.ps1）的 publish 时，
-    # 里面的 exe 带的是 csproj 的 <Version>（0.5.24.0），比已装的日期版本（0.26.1201.134）小。
-    # MSI 见到目标位置有更高版本会整个组件跳过，文件和服务的注册一起不做（0.5.24 实际栽过）。
+    # -SkipPublish should only skip a repeated publish, never the version number: reusing a
+    # publish from elsewhere (build-release.ps1) carries the csproj <Version> (0.5.24.0), which
+    # is lower than the installed date version (0.26.1201.134). MSI then skips the whole
+    # component - file and service registration both - which is exactly what happened in 0.5.24.
     $exe = Join-Path $publish 'SevenStation.Core.exe'
     if (-not (Test-Path $exe)) { throw "没有发布输出：$exe" }
     $actual = (Get-Item $exe).VersionInfo.FileVersion
@@ -64,13 +68,14 @@ if (-not $SkipPublish) {
 
 if (-not (Test-Path $publish)) { throw "没有发布输出：$publish" }
 
-# 装进 MSI 的只有 *.dll、*.json、wwwroot/**、Agents/**（见 wxs 的 CorePayload）。
-# 以前漏列过 Agents，结果装好的机器上根本没有界面说明，规则一条都没注入，看着像「模型不听话」。
+# Only *.dll, *.json, wwwroot/** and Agents/** go into the MSI (see CorePayload in the wxs).
+# Agents was once missing, so the installed machine had no UI guide, no rule was injected,
+# and it looked like "the model does not listen".
 foreach ($needed in @('Agents\pi-guidance.md', 'Agents\sevenstation-guard.js')) {
     if (-not (Test-Path (Join-Path $publish $needed))) { throw "发布输出里缺 $needed（检查 csproj 的 Content 项）" }
 }
 
-# Seven Station Control 跟 Seven Station Core 装在一个包里（DECISIONS D9），这里顺手构建它。
+# Control ships in the same package as Core (DECISIONS D9), so it is built here too.
 Push-Location $controlProject
 try {
     cargo build --release
@@ -85,8 +90,9 @@ if (-not (Test-Path (Join-Path $assets "banner.bmp"))) {
 }
 
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-# MSI 现在只是 exe 里面的东西：资源管理器给 .msi 的图标是系统统一那枚，换上自己的
-# 图标也看不出来（试过，提取出来两个 msi 逐像素相同），所以外面套一层 setup.exe。
+# The MSI is now only a payload inside the exe: Explorer gives .msi the system-wide icon and
+# a custom ARPPRODUCTICON does not change the file icon (tried: two msi files extracted
+# pixel-identical), so a setup.exe wraps it.
 $msiDir = Join-Path $root "work/msi"
 New-Item -ItemType Directory -Force -Path $msiDir | Out-Null
 $license = Join-Path $root "installer/license.rtf"
@@ -100,7 +106,7 @@ $setupExe = Join-Path $dist "$setup.exe"
 Remove-Item $setupExe -Force -ErrorAction SilentlyContinue
 Remove-Item "$setupExe.sha256" -Force -ErrorAction SilentlyContinue
 
-# dist 里只留当前版本的安装程序：以前的老版本（还有更早的 msi）留着，装的时候很容易点错。
+# dist keeps only the current version: older installers sitting next to it make it easy to click the wrong one.
 Get-ChildItem $dist -File | Where-Object {
     $_.Name -match '^SevenStation.*\.(msi|wixpdb|exe|sha256)$' -and $_.Name -notlike "*$version*"
 } | Remove-Item -Force -ErrorAction SilentlyContinue
@@ -126,10 +132,10 @@ try {
 } finally {
     Pop-Location
 }
-# wix 会在 exe 旁边留一份 .wixpdb 调试符号，发布面不要它。
+# wix leaves a .wixpdb debug symbol next to the exe; keep it out of the release surface.
 Remove-Item ([System.IO.Path]::ChangeExtension($setupExe, '.wixpdb')) -Force -ErrorAction SilentlyContinue
 
-# 跟打包 zip 时同一个思路：自己算哈希，不依赖 Get-FileHash（这台机器的 5.1 里没有）。
+# Same idea as zipping: hash it ourselves instead of relying on Get-FileHash (missing from 5.1 on this machine).
 $sha = [System.Security.Cryptography.SHA256]::Create()
 $stream = [System.IO.File]::OpenRead($setupExe)
 try {

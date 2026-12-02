@@ -1,14 +1,15 @@
 'use strict';
 
 /* ------------------------------------------------------------------ *
- * 外观：主题（跟随系统 / 浅色 / 深色）与配色（四套）
+ * Appearance: theme (follow system / light / dark) and palette (four sets)
  *
- * 这个文件在 <head> 里同步加载，先于页面渲染把 <html data-theme data-palette>
- * 定下来，深色下不会先闪一下白底。app.js 只用这里的东西，不再自己推断。
+ * Loaded synchronously in <head> so <html data-theme data-palette> is set before the page
+ * renders; otherwise dark mode flashes a white background first. app.js only consumes this
+ * and never infers it.
  * ------------------------------------------------------------------ */
 
 const PALETTES = [
-  /* dot 是这套配色的标记色，深浅两套主题上都看得清。 */
+  /* dot is this palette marker colour; it stays readable on both light and dark. */
   { id: 'paper', name: '纸白', dot: '#9aa0aa' },
   { id: 'sand', name: '暖砂', dot: '#c08a55' },
   { id: 'mist', name: '雾蓝', dot: '#5a99dd' },
@@ -21,14 +22,14 @@ const THEMES = [
   { id: 'dark', name: '深色' },
 ];
 
-/* 用户气泡的三档：默认跟随强调色，另给两档固定绿。 */
+/* User bubble has three choices: follow the accent by default, plus two fixed greens. */
 const BUBBLE_TONES = [
   { id: 'tint', name: '跟随主题', dot: 'var(--accent)' },
   { id: 'wechat', name: '微信绿', dot: '#d7f0c4' },
   { id: 'mint', name: '薄荷', dot: '#dff1e6' },
 ];
 
-/* 字体大小：四档，按区域各选一档。值是倍率，直接乘进 CSS 里的 calc()。 */
+/* Font size: four levels, chosen per region. The value is a multiplier used directly in CSS calc(). */
 const FONT_STEPS = [
   { id: 's', name: '小', scale: 0.9 },
   { id: 'm', name: '标准', scale: 1 },
@@ -36,7 +37,7 @@ const FONT_STEPS = [
   { id: 'xl', name: '特大', scale: 1.24 },
 ];
 
-/* 三个区域各自独立：正文要能放大读，过程区常常要连带缩小回头看，界面又不想跟着变。 */
+/* The three regions are independent: body text grows for reading, the work panel often shrinks to look back, and the UI should not change with either. */
 const FONT_REGIONS = [
   { id: 'body', name: '对话正文', hint: '提问与回答的正文、正文里的代码' },
   { id: 'work', name: '过程区', hint: '工作步骤、步骤详情、命令与输出' },
@@ -68,7 +69,7 @@ const appearance = {
       }
     }
   } catch {
-    /* 存不了就用默认值：跟随系统、纸白、跟随主题。 */
+    /* Storage unavailable: fall back to follow-system, paper, follow-theme. */
   }
 })();
 
@@ -111,14 +112,14 @@ function setAppearance(patch) {
     localStorage.setItem('sevenstation.bubble', appearance.bubble);
     localStorage.setItem('sevenstation.fonts', JSON.stringify(appearance.fonts));
   } catch {
-    /* 存不了就只在这次会话里生效。 */
+    /* Storage unavailable: applies to this session only. */
   }
   applyAppearance();
 }
 
 applyAppearance();
 
-/* 跟随系统那档要跟着系统开关走。 */
+/* The follow-system choice must track the system switch. */
 systemDark.addEventListener('change', () => {
   if (appearance.theme === 'system') applyAppearance();
 });

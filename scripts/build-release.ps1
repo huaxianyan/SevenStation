@@ -1,11 +1,12 @@
 ﻿# 打发布包：Seven Station Core 与客户端各一个 zip，自包含 win-x64。
 #
-# 用法：
-# pwsh -File scripts/build-release.ps1 # 按 csproj 里的版本号打
-# pwsh -File scripts/build-release.ps1 -SkipPublish # 用已有 publish 输出直接打包
+# Usage:
+#   pwsh -File scripts/build-release.ps1              # build with the version from the csproj
+#   pwsh -File scripts/build-release.ps1 -SkipPublish # package existing publish output
 #
-# 产物落在 dist/：SevenStation-center-<版本>-win-x64.zip 与 SevenStation-client-<版本>-win-x64.zip，
-# 各带一个同名 .sha256（sha256sum 能直接 -c 验证）。
+# Output in dist/: SevenStation-center-<version>-win-x64.zip and
+# SevenStation-client-<version>-win-x64.zip, each with a same-named .sha256
+# (sha256sum -c verifies them).
 param(
     [switch]$SkipPublish
 )
@@ -77,13 +78,13 @@ $centerName = "SevenStation-center-$version-win-x64"
 $clientName = "SevenStation-client-$version-win-x64"
 $controlName = "SevenStation-control-$version-win-x64"
 
-# 打包前清掉上一次的同名 zip，否则 Compress-Archive 会把新内容塞进旧包。
+# Delete last build same-named zip first, otherwise Compress-Archive appends the new content to the old archive.
 foreach ($name in @($centerName, $clientName, $controlName)) {
     Remove-Item (Join-Path $dist "$name.zip") -Force -ErrorAction SilentlyContinue
     Remove-Item (Join-Path $dist "$name.zip.sha256") -Force -ErrorAction SilentlyContinue
 }
 
-# 双击就能起的入口。Seven Station Core 的工作目录必须是 exe 所在目录。
+# Entry point that starts on double-click. Core working directory must be the exe directory.
 $launcher = @(
     '@echo off',
     'cd /d "%~dp0"',
@@ -93,8 +94,8 @@ Set-Content -Path (Join-Path $centerOut "启动 Seven Station Core.cmd") -Value 
 
 Compress-Archive -Path (Join-Path $centerOut "*") -DestinationPath (Join-Path $dist "$centerName.zip")
 
-# 客户端只发那一个 exe：target/release 里还有 deps、build、pdb 这些构建中间产物，
-# 整个压进去是 380 MB，而真正要发的只有 10 MB。
+# Ship only that one exe: target/release also holds deps, build and pdb intermediates; the
+# whole thing is 380 MB while what actually ships is 10 MB.
 $clientStage = Join-Path $dist ".client-stage"
 Remove-Item $clientStage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $clientStage | Out-Null
@@ -104,7 +105,7 @@ Copy-Item $clientExe -Destination $clientStage
 Compress-Archive -Path (Join-Path $clientStage "*") -DestinationPath (Join-Path $dist "$clientName.zip")
 Remove-Item $clientStage -Recurse -Force
 
-# Seven Station Control 单独一个包，装到 Seven Station Core 那台机器上；exe 名字和 Seven Station Core 的 SevenStation.Core.exe 对齐。
+# Control gets its own package, installed on the Core machine; the exe name aligns with Core SevenStation.Core.exe.
 $controlStage = Join-Path $dist ".control-stage"
 Remove-Item $controlStage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $controlStage | Out-Null
@@ -114,7 +115,7 @@ Copy-Item $controlExe -Destination (Join-Path $controlStage "SevenStation.Contro
 Compress-Archive -Path (Join-Path $controlStage "*") -DestinationPath (Join-Path $dist "$controlName.zip")
 Remove-Item $controlStage -Recurse -Force
 
-# 这台机器的 Windows PowerShell 5.1 里没有 Get-FileHash，用 .NET 自己算。
+# Windows PowerShell 5.1 on this machine has no Get-FileHash, so compute it with .NET.
 function Get-Sha256([string]$path) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $stream = [System.IO.File]::OpenRead($path)
@@ -129,14 +130,15 @@ function Get-Sha256([string]$path) {
 foreach ($name in @($centerName, $clientName, $controlName)) {
     $zip = Join-Path $dist "$name.zip"
     $hash = Get-Sha256 $zip
-    # 与 sha256sum 的输出同格式：哈希、两个空格、文件名。
-    # 行尾必须是 LF：Set-Content 写出来是 CRLF，sha256sum -c 会把回车当成文件名的一部分读失败。
+    # Same format as sha256sum: hash, two spaces, file name.
+    # Line ending must be LF: Set-Content writes CRLF, and sha256sum -c reads the CR as part of
+    # the file name and fails.
     [System.IO.File]::WriteAllText("$zip.sha256", "$hash $name.zip`n")
     $sizeMb = [math]::Round((Get-Item $zip).Length / 1MB, 1)
     Write-Host "$name.zip $sizeMb MB $($hash.Substring(0, 16))…"
 }
 
-# 包内容对不上就直接失败，别把半成品发出去。
+# Fail hard when the package content does not match; never ship a half-finished build.
 $clientZipBytes = (Get-Item (Join-Path $dist "$clientName.zip")).Length
 if ($clientZipBytes -gt 40MB) {
     throw "客户端包 $([math]::Round($clientZipBytes / 1MB, 1)) MB，看着像把构建中间产物打进去了"
