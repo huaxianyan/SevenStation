@@ -53,7 +53,6 @@ import org.json.JSONObject
 @Composable
 fun WebScreen(
     target: WebTarget,
-    onLeave: () -> Unit,
     onReset: () -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -92,13 +91,15 @@ fun WebScreen(
         }
     }
 
-    // Back goes through the web history first, then returns to the pairing page (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
+    // Back closes the settings screen, then walks the web history, and finally leaves the app:
+    // once paired, the pairing page is only reachable through "重新配对"
+    // (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
     BackHandler(enabled = true) {
         val view = webView
         when {
             settingsOpen -> settingsOpen = false
             view != null && view.canGoBack() -> view.goBack()
-            else -> onLeave()
+            else -> context.findActivity()?.finish()
         }
     }
 

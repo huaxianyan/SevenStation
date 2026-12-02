@@ -63,10 +63,6 @@ class MainActivity : ComponentActivity() {
 
                             is Screen.Web -> WebScreen(
                                 target = current.target,
-                                onLeave = {
-                                    goingBack = true
-                                    screen = Screen.Pair
-                                },
                                 onReset = {
                                     store.target = null
                                     goingBack = true
