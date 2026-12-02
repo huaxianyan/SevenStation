@@ -1,22 +1,23 @@
 'use strict';
 
 /* ------------------------------------------------------------------ *
- * 与 Seven Station Core 通信
- *
- * 页面由 Seven Station Core 托管，命令与事件都走同一条 WebSocket，所以桌面壳和手机浏览器
- * 用的是同一套前端代码。令牌由 Seven Station Core 生成，桌面壳拼在地址上，手机手动带上。
+ * Core communication
+ * Pages are served by Core; commands and events share one WebSocket, so the desktop
+ * shell and mobile browsers run the same front-end. The token comes from Core: the
+ * shell appends it to the URL, phones pass it manually.
  * ------------------------------------------------------------------ */
 
-/* 界面偏好：放本地，换设备不跟着走。 */
+/* UI preferences: local to this device, they do not follow you. */
 const prefs = { interrupt: false, notifyDone: true, workFlat: false, thinkItalic: false };
 try {
   prefs.interrupt = localStorage.getItem('sevenstation.interruptCtrlEnter') === '1';
-  // 只有明确存过「关」才关：没存过的（绝大多数）跑完就该被提醒。
+  // Only an explicit "off" turns it off: anyone who never touched the setting should still be notified when a turn ends.
   prefs.notifyDone = localStorage.getItem('sevenstation.notifyDone') !== '0';
-  // 过程区样式：true = 展开（思考常开、每条工具跑完单独收）；false = 折叠（上游默认，整段收）。
-  // 注意两种样式的差异不只是折叠方式：展开样式还统一了字号、思考排版与代码框。
+  // Work panel style: true = flat (thinking always open, each tool step collapses on its
+  // own); false = collapsed (upstream default, the whole segment folds).
+  // They differ by more than folding: flat also unifies type scale, thinking layout and code boxes.
   prefs.workFlat = localStorage.getItem('sevenstation.workFlat') === '1';
-  // 展开样式下思考要不要用斜体，默认不用（大段中文斜体读着费劲）。
+  // Whether thinking uses italic in the flat style. Default off: long CJK runs in italic are tiring.
   prefs.thinkItalic = localStorage.getItem('sevenstation.thinkItalic') === '1';
 } catch {
   prefs.interrupt = false;
@@ -29,17 +30,16 @@ function savePrefs() {
     localStorage.setItem('sevenstation.workFlat', prefs.workFlat ? '1' : '0');
     localStorage.setItem('sevenstation.thinkItalic', prefs.thinkItalic ? '1' : '0');
   } catch {
-    /* 隐私模式下存不了，本次会话内生效就够。 */
+    /* Private mode cannot store; lasting for this session is enough. */
   }
 }
-
-/* 外观放在 appearance.js，那边先于渲染跑，这里只管画设置页那张卡。 */
 
 const TOKEN_KEY = 'sevenstation.token';
 
 /**
- * 令牌来源：地址栏的 ?token=（扫码或别人发来的地址）→ 本机存储。
- * 地址栏里那个只用来交接一次，存下来之后从 URL 上抹掉，免得留在历史记录里。
+ * Token sources: ?token= in the URL (scanned code or a link someone sent) -> local
+ * storage. The URL copy is only a handover: it is stripped after storing, so it does
+ * not stay in browser history.
  */
 function readToken() {
   let fromUrl = '';
@@ -53,7 +53,7 @@ function readToken() {
     try {
       localStorage.setItem(TOKEN_KEY, fromUrl);
     } catch {
-      // 浏览器禁了存储就算了，这一次照样能用。
+      // Storage blocked: this session still works.
     }
 
     try {
@@ -61,7 +61,6 @@ function readToken() {
       clean.searchParams.delete('token');
       history.replaceState(null, '', clean.pathname + (clean.search ? clean.search : ''));
     } catch {
-      // 换不掉也无所谓。
     }
 
     return fromUrl;
@@ -78,7 +77,6 @@ function saveToken(value) {
   try {
     localStorage.setItem(TOKEN_KEY, value);
   } catch {
-    // 存不下就只在这次会话里用。
   }
   transport.token = value;
 }
@@ -97,7 +95,7 @@ function send(message) {
     return true;
   }
 
-  // 掉线时只留住能自愈的请求，别的操作直接告诉用户没连上。
+  // Offline: keep only requests that can heal themselves; tell the user everything else did not go through.
   if (message.type === 'list_conversations' && !transport.queue.some((item) => item.type === 'list_conversations')) {
     transport.queue.push(message);
   }
@@ -131,11 +129,12 @@ function connect() {
     }
     send({ type: 'list_conversations' });
 
-    // 断线这段里 Core 可能重启过（装包就是），本地挂着的「正在跑」不可信：
-    // 先全放掉，真在跑的那条随后会被 session_state 与列表里的 working 纠正回来。
+    // Core may have restarted while disconnected (installing does that), so local "running"
+    // flags are not trustworthy: drop them all first, the real one comes back via
+    // session_state and the working flag in the conversation list.
     dropStaleStreaming();
 
-    // 断线重连后把正在看的这条重新要一遍：不重开会话，线程里那一步会一直停在断开前的样子。
+    // After reconnecting, ask again for the conversation being viewed: otherwise the step freezes at the state it had when the connection dropped.
     if (app.currentKey) {
       send({ type: 'open_conversation', id: app.currentKey });
     }
@@ -162,22 +161,18 @@ function connect() {
   });
 
   socket.addEventListener('error', () => {
-    // 具体原因看 close。
   });
 }
 
-/* ------------------------------------------------------------------ *
- * 状态
- * ------------------------------------------------------------------ */
+/* ---- State ---- */
 
 const app = {
   view: 'chat',
   skills: null,
   extensions: null,
   updates: null,
-  /* 「稍后」只管这一次打开：重开客户端还会再提。 */
+  /* "Later" lasts for this open only: reopening the client asks again. */
   updDismissed: false,
-  /* 手动刷新模型清单的时刻：Core 那边要等下一次广播才带上新的 modelsAt。 */
   modelsAt: 0,
   logTail: null,
   sessions: [],
@@ -189,13 +184,11 @@ const app = {
   filter: '',
   currentKey: null,
   byKey: new Map(),
-  // 每个会话最后一次有动静的时间，用来区分「在干活」和「卡住了」。
   lastEventAt: new Map(),
-  // 上一次画的是哪个会话：换会话要落到底，同一会话重画就别动滚动位置。
   renderedKey: null,
-  // 每个会话各自的草稿：切会话换一份，别把 A 里没发出去的话带到 B。
+  // Drafts are per conversation: text left unsent in A must not follow you to B.
   drafts: new Map(),
-  /* 附件也按会话存：在 A 里贴的图，切到 B 不能跟着过去。 */
+  /* Attachments are per conversation too: an image pasted in A must not appear in B. */
   attachmentDrafts: new Map(),
   activeCwd: '',
   lastCwd: '',
@@ -365,9 +358,7 @@ button {
 }
 `;
 
-/* ------------------------------------------------------------------ *
- * 通用小工具
- * ------------------------------------------------------------------ */
+/* ---- Small helpers ---- */
 
 const ANSI = /\x1b\[[0-9;]*m/g;
 const stripAnsi = (text) => (text || '').replace(ANSI, '');
@@ -401,24 +392,20 @@ function relativeTime(ms) {
   return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-/**
- * 会话列表右上角那一格：在跑就说「工作中」（左边本来就有转圈），
- * 其余时候是「最后一次落库」到现在有多久。
- */
 function sessionTimeText(conversation) {
   if (conversation && conversation.working) return '工作中';
   return relativeTime(conversation && conversation.updatedAt);
 }
 
 /**
- * 「12 分钟前」得自己会走：只改文本，不重建列表（重建会打断悬停、把滚动条弹回去）。
- * 30 秒一次，够用又不费。
+ * "12 minutes ago" has to keep moving on its own: update the text only, never rebuild the
+ * list (rebuilding breaks hover and bounces the scrollbar back). Every 30s is enough and
+ * cheap.
  */
 function refreshSessionTimes() {
   if (!el.sessionList) return;
   for (const node of el.sessionList.querySelectorAll('.time[data-at]')) {
     const item = node.closest('.session-item');
-    // 正在跑的那条显示「工作中」，别拿时间去盖掉它。
     if (item && item.querySelector('.session-spin')) continue;
     const next = relativeTime(Number(node.dataset.at) || 0);
     if (node.textContent !== next) node.textContent = next;
@@ -436,7 +423,6 @@ function toast(message, kind) {
   setTimeout(() => dismissToast(node), kind === 'error' ? 9000 : 4500);
 }
 
-/** 通知卡片统一长这样：可选的转圈 + 一段文字，方便换字时只动文字。 */
 function buildToast(text, kind, busy) {
   const node = document.createElement('div');
   node.className = 'toast' + (busy ? ' is-busy' : '') + (kind ? ' ' + kind : '');
@@ -457,9 +443,9 @@ function buildToast(text, kind, busy) {
 }
 
 /**
- * 进场是往上冒，退场就对称地往下沉。
- * 分两段：先整块淡出下移（看得见的动作，文字和框一起走），
- * 等它透明了再把高度收掉——收的时候看不见框，只有下面的卡片在往上合。
+ * Enter from below, leave symmetrically by sinking. Two phases: fade and move the whole
+ * block (text and frame travel together), then collapse the height once it is
+ * transparent, so the cards below close the gap without a visible jump.
  */
 function dismissToast(node) {
   if (!node.isConnected || node.dataset.leaving) return;
@@ -483,7 +469,6 @@ function dismissToast(node) {
   };
 }
 
-/** 换文案：新字淡入，卡片高度按新旧差值过渡，变长变短都不跳。 */
 function setToastText(node, text) {
   const label = node.querySelector('.toast-text') || node;
   if (label.textContent === text) return;
@@ -508,8 +493,9 @@ function setToastText(node, text) {
 }
 
 /**
- * 常驻一条状态通知：一秒钟内完不成的操作（压缩、停止）用它。
- * 同一张卡片从「进行中 + 转圈」翻成结果，不要开始一条、结束再来一条。
+ * A persistent status notice for anything that takes longer than a second (compaction,
+ * stop). One card flips from "running + spinner" to the result: never one card at the
+ * start and another at the end.
  */
 function statusToast(text) {
   const node = buildToast(text, '', true);
@@ -541,9 +527,7 @@ function setOverlay(text) {
   el.overlay.hidden = false;
 }
 
-/* ------------------------------------------------------------------ *
- * 极简 Markdown（够用于聊天正文与工具输出）
- * ------------------------------------------------------------------ */
+/* ---- Minimal Markdown (enough for chat text and tool output) ---- */
 
 function renderInline(text) {
   const source = String(text == null ? '' : text);
@@ -573,12 +557,11 @@ function renderInline(text) {
   return out;
 }
 
-/** 正文里出现的地址和绝对路径要能点：地址开浏览器，路径直接打开（目录开文件夹，文件用默认程序）。 */
-// 带引号的路径整段吃下来（Windows 路径里常有空格），所以排在裸路径前面。
-// 裸路径不能把中文标点吃进去，否则“E:\a\b，然后”整句都成了链接。
+/** URLs and absolute paths in the text must be clickable: a URL opens the browser, a path opens directly (folder for directories, default program for files). */
+// Quoted paths are consumed whole (Windows paths often contain spaces), so they come before bare paths.
+// A bare path must not swallow Chinese punctuation, otherwise "E:\a\b，然后" becomes one link.
 const LINKABLE = /https?:\/\/[^\s<>"'`？，。；！、（）【】《》]+|"[A-Za-z]:\\[^"]*"|\b[A-Za-z]:\\[^\s<>"'`|?*，。；：！？、（）【】《》「」『』]+|\\\\[^\s<>"'`|?*，。；：！？、（）【】《》「」『』]+/g;
 
-/** 句末的标点和右括号不算地址的一部分。 */
 function trimLinkTail(value) {
   return value.replace(/[.,;:!?，。；：！？、）)】\]》」』"'”’]+$/, '');
 }
@@ -589,7 +572,7 @@ function decorateLinks(root) {
   while (walker.nextNode()) {
     const node = walker.currentNode;
     if (!node.nodeValue || !node.nodeValue.trim()) continue;
-    // 已有的链接和代码块里不再二次处理；行内代码要处理，路径常被反引号包着。
+    // Existing links and code blocks are left alone; inline code is processed, since paths are often wrapped in backticks.
     const parent = node.parentElement;
     if (!parent || parent.closest('a, pre')) continue;
     LINKABLE.lastIndex = 0;
@@ -605,7 +588,7 @@ function decorateLinks(root) {
     for (const match of text.matchAll(LINKABLE)) {
       const raw = match[0];
       const quoted = raw.length > 2 && raw.startsWith('"');
-      // 引号只是分隔符，不进链接；引号里的内容也别再按句末标点裁。
+      // Quotes are separators only, not part of the link; content inside them is not trimmed by sentence punctuation.
       const url = quoted ? raw.slice(1, -1) : trimLinkTail(raw);
       if (!url) continue;
 
@@ -637,9 +620,10 @@ function decorateLinks(root) {
 }
 
 /**
- * 打开一个路径：目录开文件夹，文件用默认程序直接打开。
- * 桌面客户端让壳自己开（壳跑在用户会话里，窗口才看得见）；
- * 在浏览器里或者壳那边不认账时退回 Core，Core 至少会回一句「找不到这个路径」。
+ * Open a path: a directory opens the folder, a file opens with its default program.
+ * The desktop client lets the shell do it (the shell runs in the user session, so the
+ * window is visible); in a browser, or when the shell refuses, fall back to Core, which
+ * at least answers "path not found".
  */
 function revealPath(path) {
   const shell = window.__TAURI__ && window.__TAURI__.core;
@@ -651,10 +635,10 @@ function revealPath(path) {
 }
 
 /**
- * 打开一个地址。
- * 桌面客户端里 `target="_blank"` 是打不开外部浏览器的：WebView2 新窗口请求交给壳，
- * 壳不接就什么都不发生（以前就是这个毛病，指针变成手了但点了没反应）。
- * 浏览器里照常开新标签页。
+ * Open a URL. In the desktop client target="_blank" does nothing: WebView2 hands
+ * new-window requests to the shell, and a shell that ignores them makes the click
+ * silently vanish (the cursor turned into a hand but nothing opened). Browsers open a
+ * new tab as usual.
  */
 function openUrl(url) {
   const shell = window.__TAURI__ && window.__TAURI__.core;
@@ -764,7 +748,6 @@ function renderBlocks(body) {
       continue;
     }
 
-    // 表格：表头 + 分隔行 + 若干行，整体渲染成一张表。
     if (isTableRow(trimmed) && i + 1 < lines.length && isSeparator(lines[i + 1])) {
       flushParagraph();
       flushList();
@@ -812,7 +795,6 @@ function renderBlocks(body) {
     }
 
     if (list) {
-      // 列表项的续行
       list.items[list.items.length - 1].text += '\n' + trimmed;
       continue;
     }
@@ -825,7 +807,6 @@ function renderBlocks(body) {
   return out.join('');
 }
 
-/** 按缩进还原嵌套列表：两层以上也照原样缩进去。 */
 function renderListTree(entries, index) {
   const tag = entries[index].tag;
   let html = '<' + tag + '>';
@@ -885,7 +866,7 @@ function blocksFromMessage(message) {
   }).filter(Boolean);
 }
 
-/** 一段步骤算不算「还在跑」：有结果算完成，被中断的不算在跑，两者都不是的才是在跑。 */
+/** Whether a step still counts as running: a result means done, interrupted means not running, everything else is running. */
 function stepRunning(entry) {
   return entry.kind === 'tool' && !entry.block.done && !entry.block.interrupted;
 }
@@ -929,7 +910,7 @@ function buildItems(messages) {
         hit.block.output = contentText(message.content);
         hit.block.isError = Boolean(message.isError);
         hit.block.done = true;
-        // 每步耗时一直是 Pi 随结果一起给的，历史里没往界面传，所以完成之后只剩步数。
+        // Per-step duration comes with the result from Pi and was never sent for history, so a finished turn only shows the step count.
         hit.block.durationMs =
           typeof message.durationMs === 'number' ? Math.round(message.durationMs) : null;
         const end = messageTimestamp(message);
@@ -941,9 +922,7 @@ function buildItems(messages) {
   return { items, toolIndex };
 }
 
-/* ------------------------------------------------------------------ *
- * 渲染：会话列表
- * ------------------------------------------------------------------ */
+/* ---- Rendering: conversation list ---- */
 
 function dateGroup(ms) {
   const today = new Date();
@@ -957,7 +936,6 @@ function dateGroup(ms) {
 function renderSessionList() {
   const typed = app.filter.trim();
   const filter = typed.toLowerCase();
-  // Seven Station Core 带回搜索结果时按内容命中显示，否则只在本地按标题过滤。
   const searching = Boolean(typed) && app.searchResults?.query === typed;
   const pool = searching ? app.searchResults.items : app.sessions;
   const groups = new Map();
@@ -1035,7 +1013,6 @@ function renderSessionList() {
         showSessionMenu(event.clientX, event.clientY, conversation);
       });
 
-      // 删除键跟「几分钟前」占同一个位置：悬浮时时间淡出，换成这个圆角图标键。
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'session-delete';
@@ -1102,9 +1079,7 @@ function confirmDelete(conversation) {
   el.modal.hidden = false;
 }
 
-/* ------------------------------------------------------------------ *
- * 渲染：线程
- * ------------------------------------------------------------------ */
+/* ---- Rendering: thread ---- */
 
 function contentText(content) {
   if (typeof content === 'string') return content;
@@ -1124,7 +1099,7 @@ function contentImages(content) {
     .map((block) => 'data:' + (block.mimeType || 'image/png') + ';base64,' + block.data);
 }
 
-/** 回合的稳定标识：拿第一条的 id 顶，重画之后还是同一块工作记录。 */
+/** Stable key for a turn: the first message id, so the same work block survives a redraw. */
 function turnKeyOf(turn) {
   return String(turn?.items?.[0]?.id || '');
 }
@@ -1170,8 +1145,9 @@ function userNode(item) {
 }
 
 /**
- * 一轮 = 一条用户消息 + 之后的所有助手动作。
- * 模型还在干活的时候只摆最新那一步；正文一出现就把这些收成一行「工作过程」。
+ * One turn = one user message plus every assistant action after it. While the model is
+ * still working only the latest step is shown; once text appears those steps collapse
+ * into one "work" line.
  */
 function turnNode(turn, session, isLast) {
   const node = document.createElement('div');
@@ -1190,9 +1166,11 @@ function turnNode(turn, session, isLast) {
   const assistant = document.createElement('div');
   assistant.className = 'msg assistant';
 
-  // 按出现顺序画：一段工作，一段正文，又一段工作……
-  // 每一段有自己的折叠状态和滚动位置，键里带序号（同一轮可能有好几段工作）。
-  // 展开样式下整段不再自动收：跑完也保持展开（折叠头、单步折叠都在，收不收由人）。
+  // Draw in order: work, text, work, text...
+  // Each segment keeps its own folded state and scroll position; the key carries the index
+  // (one turn can hold several work segments).
+  // The flat style never auto-collapses a segment: it stays open after the turn (the header
+  // and per-step folding are still there, closing is up to the reader).
   segments.forEach((segment, index) => {
     const live = streaming && index === segments.length - 1;
 
@@ -1229,11 +1207,13 @@ function turnNode(turn, session, isLast) {
 }
 
 /**
- * 把一轮拆成按顺序排的几段：工作 → 正文 → 工作 → 正文……，外加用户提问、图片、耗时。
+ * Split a turn into ordered segments: work -> text -> work -> text..., plus the user
+ * question, images and duration.
  *
- * 分段规则是这套界面的关键：**一旦开口回答，前面那段工作就算完结**。
- * 回答之后如果又调工具，那是新的一段工作，排在正文后面，
- * 不能续到回答前面那段上——不然用户分不清哪些步骤在回答前、哪些在回答后（回答多次更明显）。
+ * The rule is what makes this UI readable: once the model starts answering, the work
+ * before it is finished. If it calls tools after answering, that is a new segment placed
+ * after the text, never appended to the earlier one. Otherwise readers cannot tell which
+ * steps came before the answer and which came after (obvious when it answers several times).
  */
 function turnParts(turn) {
   const segments = [];
@@ -1246,15 +1226,13 @@ function turnParts(turn) {
   for (const item of turn.items) {
     if (item.kind === 'user') continue;
     for (const block of item.blocks || []) {
-      // 只有空白（一个空格、一个换行）的正文块不算正文：模型偶尔在思考与工具调用之间
-      // 塞一个空格，画出来是空段落，还会把前后两段工作切成两截。
+      // A text block with only whitespace (a space, a newline) is not text: models sometimes put one between thinking and a tool call, which would render as an empty paragraph and split the surrounding work into two segments.
       if (block.type === 'text' && String(block.text || '').trim()) {
         segments.push({ kind: 'text', text: block.text });
         texts.push(block.text);
         group = null;
       } else if (block.type === 'thinking') {
-        // 有的模型偶尔给一段空白思考（只有一个空格）。画出来就是一行空步骤，
-        // 点开什么都没有，还平白多算一步。干脆不画。
+        // Some models emit a thinking block holding a single space. It renders as an empty step that opens to nothing and inflates the step count, so it is skipped.
         if (!String(block.text || '').trim()) continue;
 
         if (!group) {
@@ -1280,7 +1258,7 @@ function turnParts(turn) {
     }
   }
 
-  // 一轮的用时按消息自己的时间点算——这个时间点是我们存下来的，不依赖 Pi 现给。
+  // Turn duration is computed from the messages' own timestamps, which we stored, so it does not depend on Pi reporting it now.
   const ask = turn.items.find((item) => item.kind === 'user');
   let turnMs = null;
   if (ask && ask.ts) {
@@ -1295,14 +1273,13 @@ function turnParts(turn) {
   return { ask, segments, work, texts, images, turnMs };
 }
 
-/** 这一步是什么时候发生的（毫秒），没有就返回 0。 */
 function stampOf(entry) {
   const raw = entry?.block?.ts ?? entry?.block?.startedAt ?? entry?.item?.ts ?? entry?.ts;
   const value = Number(raw);
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
-/** 「工作 9 步 · 47 秒」——时间是一轮的实际耗时，不是各步相加。 */
+/** "Work 9 steps - 47s": the time is the actual duration of the turn, not the sum of the steps. */
 function workLabel(totalMs, count, live) {
   const spent = formatSpent(totalMs);
   const steps = count + ' 步';
@@ -1311,9 +1288,9 @@ function workLabel(totalMs, count, live) {
 }
 
 /**
- * 不足一秒不写：那种一轮本来也没什么可说。
- * 一分钟内写秒，再久写「M 分 S 秒」，一小时以上写「H 小时 M 分」，一天以上写「D 天 H 小时」。
- * 只保留两级：8 小时 30 分 12 秒没人看，卡住的时候「8 小时 30 分」就够了。
+ * Under a second, nothing is shown: such a turn has little to say anyway. Seconds within
+ * a minute, then "M min S s", then "H h M min", then "D d H h". Only two levels: nobody
+ * reads "8h 30m 12s", and when something is stuck "8h 30m" is enough.
  */
 function formatSpent(totalMs) {
   if (!(totalMs >= 1000)) return '';
@@ -1338,15 +1315,16 @@ function formatSpent(totalMs) {
   return hours ? days + ' 天 ' + hours + ' 小时' : days + ' 天';
 }
 
-/** 过程区折叠状态挂在会话上：整轮重画之后要能恢复（节点一换就回弹的老毛病）。 */
+/** Folding state lives on the conversation so it can be restored after a full redraw (the old bug: the node is replaced and everything springs back). */
 function uiOf(session) {
   if (!session.ui) session.ui = { work: new Map() };
   return session.ui;
 }
 
 /**
- * 每一轮过程区滚到哪儿了（贴不贴底、翻上去时停在什么位置）。
- * 过程区现在自己滚动，整轮重画（换步、断线回来）以后位置和「贴底跟随」都要接上。
+ * Where each turn work panel is scrolled (stuck to bottom, and where it stopped when
+ * scrolled up). The panel scrolls on its own now, so after a redraw (new step, reconnect)
+ * both the position and the "follow" flag have to be restored.
  */
 const workScroll = new Map();
 
@@ -1356,12 +1334,10 @@ function rememberScroll(key, value) {
   if (workScroll.size > 200) workScroll.delete(workScroll.keys().next().value);
 }
 
-/** 这个小滚动区是不是贴着底（跟 thread 那个 atBottom 是两回事）。 */
 function nearBottom(box) {
   return box.scrollHeight - box.scrollTop - box.clientHeight < 24;
 }
 
-/** 工具的种类决定图标和行首那两个字；没登记过的用加号兜底。 */
 const STEP_KINDS = {
   bash: { label: '执行命令', icon: 'term' },
   shell: { label: '执行命令', icon: 'term' },
@@ -1381,7 +1357,7 @@ const STEP_KINDS = {
 };
 
 const STEP_ICONS = {
-  // 与文字基线对齐：箭头居中于 24 框（7.5~16.5），下划线落在 18，接近汉字底部。
+  // Aligned to the text baseline: the arrow is centred in the 24 box (7.5-16.5) and the underline sits at 18, near the bottom of a CJK glyph.
   term: '<path d="M5 7.5 10 12 5 16.5"/><path d="M13 18h7"/>',
   read: '<path d="M6.5 4.5h7l4 4v11h-11z"/><path d="M9.5 12h5M9.5 15.5h5"/>',
   write: '<path d="M6.5 4.5h11v15h-11z"/><path d="M9.5 9h5M9.5 12.5h5M9.5 16h3"/>',
@@ -1407,7 +1383,6 @@ function stepIcon(icon) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (STEP_ICONS[icon] || STEP_ICONS.other) + '</svg>';
 }
 
-/** 一行只有一句摘要：路径留尾巴，命令压成一行，思考截前 60 个字。 */
 function stepSummaryText(entry) {
   if (entry.kind === 'thinking') {
     return { text: String(entry.block?.text || '').replace(/\s+/g, ' ').trim().slice(0, 60), mono: false };
@@ -1430,7 +1405,6 @@ function stepSummaryText(entry) {
   return { text: '', mono: false };
 }
 
-/** 右边只留一个记号：打勾、转圈、感叹号、中断的横杠。 */
 function stepStateNode(entry) {
   const span = document.createElement('span');
   span.className = 'st-state';
@@ -1464,14 +1438,14 @@ function stepStateNode(entry) {
   return span;
 }
 
-/** 合并起来的一组，状态取最显眼的那条：还在跑 > 出错 > 最后一条。 */
+/** Status of a merged group takes the most noticeable one: running > error > the last entry. */
 function groupStateEntry(entries) {
   return entries.find((entry) => stepRunning(entry))
     || entries.find((entry) => entry.block?.isError)
     || entries[entries.length - 1];
 }
 
-/** 连续同类合并成「执行命令 ×3」。思考和没登记的工具不合并。 */
+/** Consecutive identical calls merge into "run command x3". Thinking and unknown tools never merge. */
 function groupWork(work) {
   const rows = [];
   for (const entry of work) {
@@ -1486,16 +1460,19 @@ function groupWork(work) {
   return rows;
 }
 
-/** 展开一行的时候把别的收起来，同一块里只留一个开着的。 */
-/* ───────────────── 过程区展开样式（设置开关 prefs.workFlat） ───────────────── *
- * 和上游默认的折叠样式并列的另一种过程区展现方式：
- * - 折叠样式（上游默认）：每步一行摘要，点开看详情，整段跑完一起收起。
- * - 展开样式（本文件）：思考全文常开、工具内容直接铺在行头下，每条跑完单独收起。
- * 差异不只是折叠粒度——字号统一到正文、思考改用正文排版、代码框限高内滚都在这一版里。
- * 「折叠」「展开」只是本实现的叫法，作为可选样式提交时命名可以另议。
+/** Opening one row closes the others: only one is open per block. */
+/* ---- Flat work style (prefs.workFlat) ----
+ *
+ * An alternative to the default collapsed style:
+ * - collapsed (upstream default): one summary line per step, click for details, the whole
+ *   segment folds when the turn ends.
+ * - flat (this file): thinking always open, tool output laid out directly under the row,
+ *   each step collapses on its own once it finishes.
+ * The difference is more than folding: type scale matches the body, thinking uses body
+ * layout, code boxes are height-capped and scroll inside.
+ * "collapsed" / "flat" are internal names; they can be renamed if this ships as an option.
  */
 
-/** 展开样式的一个步骤：行头（图标 + 名称 + 参数摘要 + 状态）+ 内容直接铺在下面。 */
 function flatRowNode(row) {
   const entry = row.entries[row.entries.length - 1];
   const meta = stepMeta(entry);
@@ -1517,7 +1494,6 @@ function flatRowNode(row) {
     '<span class="st-name">' + escapeHtml(meta.label) + '</span>' +
     '<span class="st-sum' + (summary.mono ? ' mono' : '') + '">' + escapeHtml(summary.text) + '</span>';
 
-  // 读写过的路径点一下在右侧文件面板打开。
   const targetPath = entry.block?.args?.path || entry.block?.args?.file_path;
   const sum = node.querySelector('.st-sum');
   if (typeof targetPath === 'string' && targetPath && sum) {
@@ -1532,10 +1508,10 @@ function flatRowNode(row) {
   node.appendChild(stepStateNode(state));
   item.appendChild(node);
 
-  // 每步自己可折叠：行头点击收起/展开内容块。
-  // 思考不自动折叠（防 AI 跑偏，要全程可见）；工具步骤在结束后自动收起——
-  // 大部分操作不需要回看，收起后过程区只剩行头，正在跑的那步和思考是铺开的。
-  // 手动展开/收起的优先级更高，状态记在会话里，重画后不丢。
+  // Thinking never auto-collapses (a drifting model must stay visible); tool steps collapse
+  // once they finish. Most steps never need a second look, so a finished segment keeps only
+  // row headers while the running step and thinking stay open.
+  // Manual open/close wins: it is recorded on the conversation and survives a redraw.
   node.setAttribute('role', 'button');
   node.tabIndex = 0;
   node.title = '点行头收起或展开这一步';
@@ -1559,9 +1535,9 @@ function flatRowNode(row) {
     return ui.flatSteps.get(stepId);
   })();
 
-  // 默认状态：思考展开；工具步骤跑完自动收，正在跑的保持铺开。
-  // 用户点过这一步（manual 里有记录）就完全以手动状态为准——
-  // 否则跑完的步骤被点开后，下一次重画又会被自动收回去，等于点了个寂寞。
+  // If the user clicked this step (recorded in manual), that state wins.
+  // Otherwise a step they opened would be auto-collapsed again on the next redraw, making
+  // the click pointless.
   const autoCollapsed = row.kind !== 'thinking' && entry.block?.done && !entry.block?.running;
   const open = manual === undefined || manual === null ? !autoCollapsed : Boolean(manual);
   node.classList.toggle('is-open', open);
@@ -1573,7 +1549,7 @@ function flatRowNode(row) {
     node.classList.toggle('is-open', next);
     item.classList.toggle('is-collapsed', !next);
     body.hidden = !next;
-    // 手动状态挂在会话上：整轮重画之后保持。记录的是点击后的开/关本身。
+    // Manual state lives on the conversation so a full redraw keeps it. It records the open/closed value after the click.
     const session = current();
     if (!session) return;
     const ui = uiOf(session);
@@ -1584,7 +1560,6 @@ function flatRowNode(row) {
   return item;
 }
 
-/** 展开样式的段：折叠头 + 直接铺开的步骤（没有内层滚动框）。 */
 function flatWorkGroup(work, collapsed, turnMs, since, session, turnKey) {
   const wrap = document.createElement('div');
   wrap.className = 'work is-flat';
@@ -1639,8 +1614,9 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
 
   const ui = session ? uiOf(session) : null;
 
-  // 还在跑的按开始到现在算，每秒跟着刷新；跑完的算这一段自己的跨度。
-  // 别拿整轮耗时：一轮里可能有好几段工作，拿整轮的数会看着像这段干了那么久。
+  // A running segment counts from its start and refreshes every second; a finished one uses
+  // its own span. Do not use the whole turn: one turn can hold several work segments, and
+  // the turn duration would make each look far longer than it was.
   const live = since > 0;
   const first = stampOf(work[0]);
   const tail = stampOf(work[work.length - 1]);
@@ -1671,7 +1647,6 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
   body.className = 'work-body';
   rows.forEach((row, index) => body.appendChild(workRowNode(rows, index)));
 
-  // 翻上去了才浮出来：新出几条、点一下回到最下面。
   const pill = document.createElement('button');
   pill.type = 'button';
   pill.className = 'work-latest';
@@ -1687,8 +1662,9 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
   let stuck = Boolean(saved && saved.stuck);
   let seen = saved ? saved.seen : rows.length;
 
-  // 内容不够一屏时没有「回到最新」可言：这时 body 不会产生 scroll 事件，
-  // stuck 一旦是 true 就再也纠正不回来，pill 变成一张点不掉的卡片。
+  // With content shorter than one screen there is no "back to latest" to speak of: the body
+  // never produces a scroll event, so stuck would stay true forever and the pill becomes a
+  // card that cannot be dismissed.
   const scrollable = () => body.scrollHeight - body.clientHeight > 1;
 
   const syncPill = () => {
@@ -1700,7 +1676,7 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
 
   const save = () => rememberScroll(key, { stuck, seen, top: body.scrollTop });
 
-  // 贴底就跟着新的走，用户往上翻就冻住——别抢人家的视线。
+  // Stuck to bottom follows new steps; scrolled up freezes, so the reader is never dragged.
   body.addEventListener('scroll', () => {
     stuck = !nearBottom(body);
     if (!stuck) seen = rows.length;
@@ -1716,7 +1692,6 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
     save();
   });
 
-  // 新的一步进来（就地更新那条路会调它）。
   wrap.follow = () => {
     if (stuck) {
       syncPill();
@@ -1726,10 +1701,9 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
     body.scrollTop = body.scrollHeight;
   };
 
-  // 首帧：上次翻上去就回到原位，否则贴底。
   requestAnimationFrame(() => {
     if (!scrollable()) {
-      // 上回翻上去过，但那之后内容变短了：状态跟着作废，别留一张点不掉的 pill。
+      // Scrolled up last time, but the content got shorter since: drop that state instead of leaving a pill that cannot be dismissed.
       stuck = false;
       seen = rows.length;
       save();
@@ -1745,7 +1719,7 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
     if (!silent && ui && turnKey) ui.work.set(turnKey, value);
   };
 
-  // 上回点开的就按上回的开着，没点过才按默认：跑着展开、跑完收起。
+  // Restore what was open last time; only untouched steps follow the default (open while running, closed when done).
   const stored = ui && turnKey ? ui.work.get(turnKey) : undefined;
   setOpen(typeof stored === 'boolean' ? stored : !collapsed, true);
   head.addEventListener('click', () => setOpen(wrap.classList.contains('is-collapsed')));
@@ -1756,8 +1730,9 @@ function workGroup(work, collapsed, turnMs, since, session, turnKey) {
 }
 
 /**
- * 一行：图标 + 种类 + 摘要 + 状态记号。点一下在它下面展开这一步的完整内容。
- * 详情待在过程区自己的滚动框里，长输出在里面滚，不会把整轮撑变形。
+ * One row: icon + kind + summary + status mark. Clicking expands the full content
+ * underneath. The detail lives inside the work panel own scroller, so long output scrolls
+ * there instead of stretching the turn.
  */
 function workRowNode(rows, index) {
   const row = rows[index];
@@ -1796,7 +1771,6 @@ function workRowNode(rows, index) {
     }
   });
 
-  // 读写过的路径点一下在右侧文件面板打开，省得自己去目录里翻（别连弹窗一起开）。
   const targetPath = first.block?.args?.path || first.block?.args?.file_path;
   const sum = node.querySelector('.st-sum');
   if (typeof targetPath === 'string' && targetPath && sum) {
@@ -1818,7 +1792,6 @@ function workRowNode(rows, index) {
   return item;
 }
 
-/** 右侧文件面板打开一个路径。 */
 function openPathInPanel(targetPath) {
   const session = current();
   if (!session) return;
@@ -1830,16 +1803,16 @@ function openPathInPanel(targetPath) {
   send({ type: 'read_file', key: session.key, path: targetPath });
 }
 
-/* ────────────────────────── 步骤详情（就地展开） ────────────────────────── *
- * 点一行，它下面直接展开这一步的全部内容：命令、输出、改动、耗时。
- * 不用独立窗口——那是另一个「页面」，压在对话上、还要自己记住翻到哪；
- * 就地展开也不会把整轮撑变形，因为它待在过程区自己的滚动框里，长输出在里面滚。
- * 同一时间只开一条。
+/* ---- Step detail (expanded in place) ----
+ *
+ * Clicking a row expands its whole content below: command, output, diff, duration.
+ * No separate window: that would be another "page" covering the conversation and would
+ * have to remember where you were. Expanding in place does not stretch the turn either,
+ * because it lives inside the work panel own scroller. Only one is open at a time.
  */
 
 let openStep = null;
 
-/** 状态说人话：详情里可以写字，不像行尾只有一个记号。 */
 function stepStateText(entry) {
   if (stepRunning(entry)) return { text: '正在跑', cls: '' };
   if (entry.block?.isError) return { text: '出错', cls: 'is-error' };
@@ -1847,7 +1820,6 @@ function stepStateText(entry) {
   return { text: '完成', cls: 'is-ok' };
 }
 
-/** 这一步是什么时候发生的，没有时间戳就留空。 */
 function clockOf(entry) {
   const value = stampOf(entry);
   if (!value) return '';
@@ -1887,8 +1859,9 @@ function toggleStepDetail(item) {
 }
 
 /**
- * 整轮重画（新步骤、正文流式、会话刷新）之后，把用户原本展开着的那一条原样挂回去。
- * 以前重画就等于「自动收起」，还在工作的时候一有新步骤就把人看的那条关掉。
+ * After a full redraw (new step, streaming text, session refresh) re-attach the row the
+ * user had expanded. Previously a redraw meant "auto-collapse": any new step closed what
+ * the reader was looking at.
  */
 function restoreOpenDetail() {
   if (!openStep) return;
@@ -1904,7 +1877,6 @@ function restoreOpenDetail() {
   if (item) openStepDetail(item);
 }
 
-/** 详情里那张卡片：状态、耗时、目录，然后是这一组的全部内容。 */
 function renderStepDetail(detail, row) {
   if (!row) return;
 
@@ -1915,7 +1887,7 @@ function renderStepDetail(detail, row) {
   const duration = row.entries.reduce((sum, entry) => sum + (entry.block.durationMs || 0), 0);
   const cwd = current()?.cwd || '';
 
-  // 正在跑的那条会不停刷新，别把里面的滚动位置刷没了。
+  // The running row refreshes constantly; do not wipe the scroll position inside it.
   const keep = (() => {
     const body = detail.querySelector('.st-more-body');
     return body ? body.scrollTop : 0;
@@ -1975,7 +1947,6 @@ function renderStepDetail(detail, row) {
   body.scrollTop = keep;
 }
 
-/** 这一步正在被更新：展开着就把内容也换新（跑着的输出会一直长）。 */
 function refreshStepDetail(entry) {
   if (!openStep) return;
   const row = openStep.item.rowData;
@@ -1983,19 +1954,18 @@ function refreshStepDetail(entry) {
   renderStepDetail(openStep.detail, row);
 }
 
-/** Esc 收掉展开的那一条。 */
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && openStep) closeStepDetail();
 });
 
-/** 单步耗时：一分钟内带一位小数，再久就跟「工作 X」用同一套换算（长命令别写成 612.4 秒）。 */
+/** Single-step duration: one decimal under a minute, then the same conversion as "work X" (a long command should not read 612.4s). */
 function formatDuration(ms) {
   if (!(ms >= 1000)) return Math.round(ms) + ' 毫秒';
   if (ms < 60000) return (ms / 1000).toFixed(1) + ' 秒';
   return formatSpent(ms);
 }
 
-/** 正文里的路径太长时只留尾巴，前面用省略号，别让一行被路径撑满。 */
+/** Long paths in the body keep only the tail with an ellipsis in front, so one path cannot fill the line. */
 function shortenPath(value) {
   const text = String(value || '').replace(/\\/g, '/');
   const cwd = (current()?.cwd || '').replace(/\\/g, '/');
@@ -2005,7 +1975,7 @@ function shortenPath(value) {
   return text.length > 58 ? '…' + text.slice(-57) : text;
 }
 
-/** 输出太长就掐头留尾，中间标出省略了多少行——比让人翻几千行强。 */
+/** Long output keeps head and tail with a note of how many lines were cut: better than scrolling thousands. */
 function trimOutput(value, head = 60, tail = 20) {
   const text = String(value ?? '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
   const lines = text.split('\n');
@@ -2014,7 +1984,7 @@ function trimOutput(value, head = 60, tail = 20) {
   return lines.slice(0, head).join('\n') + '\n…省略 ' + skipped + ' 行…\n' + lines.slice(-tail).join('\n');
 }
 
-/** 把一条工具调用翻成人话：给几段「标签 + 内容」，前端照着排。 */
+/** Turn a tool call into human terms: label/content pairs the front-end lays out. */
 function toolSections(block) {
   const args = block.args || {};
   const sections = [];
@@ -2091,14 +2061,12 @@ function toolSections(block) {
     }
   }
 
-  // 兜底：哪个分支都没给出内容、但确实有输出，就把输出放上。
   if (!sections.some((section) => section.label !== '结果' && section.label !== '范围' && section.text)) {
     add('输出', trimOutput(output));
   }
   return sections.filter((section) => section.text !== '' || section.label.startsWith('第 '));
 }
 
-/** 工具详情只摆内容：命令、输出、改了哪几行——行头在步骤行上，这里不再重复。 */
 function appendSections(container, block) {
   for (const section of toolSections(block)) {
     if (section.label) {
@@ -2167,14 +2135,11 @@ function toolSummary(block) {
   return '';
 }
 
-/**
- * 画整段对话。<paramref name="keepAnchor"/> 为真时保住「离底部还有多远」，
- * 往前翻页时用，免得内容从顶部插进来把视线弹走。
- */
+/** Draw the whole thread. keepAnchor keeps the distance to the bottom, used when paging back so new content above does not yank the view. */
 function renderThread(keepAnchor) {
   const session = current();
   const anchor = keepAnchor && session ? el.thread.scrollHeight - el.thread.scrollTop : 0;
-  // 同一个会话重画：原来贴底才跟着到底，否则原地不动（不然一有事件就把人拽回底部）。
+  // Redrawing the same conversation: follow to the bottom only if it was already there, otherwise stay put (an event must not drag the reader down).
   const sameSession = app.renderedKey === (session ? session.key : null);
   const stayAtBottom = !sameSession || atBottom();
   app.turnNodes = [];
@@ -2201,10 +2166,11 @@ function renderThread(keepAnchor) {
   renderQueue();
 }
 
-/* ------------------------------ 追加输入 ------------------------------ *
- * 工作中回车的话先落在 Core 的队列里，这里只画那份状态：
- * 能看到、能改、能删，这一轮结束后 Core 依次送出。
- * -------------------------------------------------------------------- */
+/* ---- Queued input ----
+ *
+ * Enter while working lands in Core queue; this only draws that state: visible, editable,
+ * removable. Core delivers them in order when the turn ends.
+ * ---------------------------------------------------------------- */
 
 const ICON_EDIT =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.6 2.9l2.5 2.5-7.2 7.2-2.9.4.4-2.9z"/><path d="M9.4 4.1l2.5 2.5"/></svg>';
@@ -2238,7 +2204,7 @@ function renderQueue() {
     ? '正在编辑第 ' + (editing + 1) + ' 条 · Enter 保存，Esc 取消'
     : '已追加 ' + entries.length + ' 条 · 送出前可以改';
 
-  // 条目集合没变就只改文字：编辑到一半被整段重建会掉焦点。
+  // Same set of entries: update the text only. Rebuilding mid-edit loses focus.
   const shown = [...el.queueList.children].map((node) => node.dataset.id);
   const wanted = entries.map((entry) => entry.id);
   if (shown.join('\u0000') !== wanted.join('\u0000')) {
@@ -2284,8 +2250,9 @@ function queueRow(entry) {
 }
 
 /**
- * 编辑 = 取回输入框：内容落到下面那条输入框里改，回车保存回原来的位置。
- * 面板里不再内联一个 textarea——那儿本来就只有一行高，改长句子看不到前文。
+ * Editing = pull it back into the composer: the text moves down to the input box, Enter
+ * saves it back into place. No inline textarea in the panel: it is only one line tall, so
+ * a long sentence cannot be read while editing.
  */
 function startQueueEdit(row, entry) {
   if (queueEditId === entry.id) {
@@ -2302,7 +2269,6 @@ function startQueueEdit(row, entry) {
   renderQueue();
 }
 
-/** 退出编辑态。silent 用于「条目已经不在队列里」这种被动退出。 */
 function finishQueueEdit(silent) {
   queueEditId = null;
   if (!silent) {
@@ -2317,7 +2283,6 @@ el.queueClear.addEventListener('click', () => {
   send({ type: 'queue_clear', key: app.currentKey });
 });
 
-/** 顶部那行「加载更早的消息」：只在 Seven Station Core 说上面还有的时候出现。 */
 function olderRow(session) {
   const row = document.createElement('div');
   row.className = 'older-row';
@@ -2362,8 +2327,7 @@ function patchItem(item) {
     return;
   }
 
-  // 正在跑、还没出正文的那一轮：只就地改最新那一行步骤的文字。
-  // 整颗换掉的话，鼠标底下的节点被替换，看起来就是在闪。
+  // Replacing the whole node swaps the one under the pointer, which reads as a flicker.
   if (isLast && session.streaming && item.kind === 'assistant' && updateLiveTurn(known.node, turn)) {
     known.items = turn.items;
     return;
@@ -2377,13 +2341,14 @@ function patchItem(item) {
 }
 
 /**
- * 正在跑的一轮：内容只增不减，所以可以就地更新。
- * 展开着的那一步也不再整轮重画了：只把详情里的内容换掉，节点和展开状态都留着。
+ * A running turn only ever grows, so it can be updated in place. The expanded step is no
+ * longer redrawn either: only the detail content is swapped, the node and its open state
+ * stay.
  */
-/* ------------------------------------------------------------------ *
- * 代码块复制按钮：可见性不靠 CSS :hover 单独撑
- * 流式输出每来一段就把这段正文的 innerHTML 整个换掉，新节点没有 hover 状态，
- * 按钮就会一闪一闪。指针位置记在 app 层，重建之后按位置补回 .is-hover。
+/* ---- Code-block copy button: visibility cannot rest on CSS :hover alone ----
+ * Streaming replaces the innerHTML of the text block on every chunk, and a fresh node has
+ * no hover state, so the button blinks. The pointer position is tracked in app state and
+ * .is-hover is restored after a rebuild.
  * ------------------------------------------------------------------ */
 
 let pointerPoint = null;
@@ -2407,7 +2372,7 @@ function refreshCodeHover() {
   const node = document.elementFromPoint(pointerPoint.x, pointerPoint.y);
   markCodeHover(node);
 
-  // 重建之后指针还在原地，按钮应该「立刻就在」，不要淡入一下再亮（那就是闪烁的残留）。
+  // After a rebuild the pointer has not moved, so the button must be there immediately: no fade-in, which is what left the flicker.
   const block = node && node.closest ? node.closest('.code-block') : null;
   if (block) {
     block.classList.add('is-hover-instant');
@@ -2415,7 +2380,6 @@ function refreshCodeHover() {
   }
 }
 
-/** 选区是不是落在这个节点里（只有非空选区才算，光标停着不算）。 */
 function selectionInside(node) {
   const selection = window.getSelection && window.getSelection();
   if (!selection || selection.isCollapsed || !selection.rangeCount) return false;
@@ -2423,7 +2387,6 @@ function selectionInside(node) {
   return node.contains(range.startContainer) || node.contains(range.endContainer);
 }
 
-/** 选区离开之后，把刚才攒下的那次正文更新补上。 */
 document.addEventListener('selectionchange', () => {
   if (!pendingTextUpdate) return;
   const { node, html } = pendingTextUpdate;
@@ -2449,34 +2412,30 @@ function updateLiveTurn(node, turn) {
   const groups = assistant.querySelectorAll('.work');
   const texts = segments.filter((segment) => segment.kind === 'text').length;
 
-  // 正文在长：只换最后一个正文节点的内容，别的（前面的工作段、正文段）一个都不碰。
   if (last.kind === 'text') {
     const mds = assistant.querySelectorAll('.md');
     if (mds.length !== texts) return false;
     const target = mds[mds.length - 1];
     const html = renderMarkdown(last.text);
-    // 只有最后那段正文真变了才就地换；别的段变了（压缩后重写历史之类）让它整轮重画去。
     if (target.innerHTML === html) return false;
-    // 用户正在这段正文里选字：先别重画，等他选完再补（重画会把选区清掉）。
+    // The user is selecting text in this block: do not redraw yet, apply the update afterwards (a redraw wipes the selection).
     if (selectionInside(target)) {
       pendingTextUpdate = { node: target, html };
       return false;
     }
 
     target.innerHTML = html;
-    // 节点是新换的，指针还停在原来的位置上：把代码块的 hover 补回去，别让复制按钮闪。
+    // Fresh node, pointer still where it was: restore the code-block hover so the copy button does not blink.
     refreshCodeHover();
     return true;
   }
 
-  // 最后一段是工作：只动最后那一组，前面的正文和更早的工作段保持原样。
   const wrap = groups[groups.length - 1];
   if (!wrap || wrap.dataset.seg !== String(segments.length - 1)) return false;
 
   const body = wrap.querySelector('.work-body');
   if (!body) return false;
 
-  // 展开样式：一行一步（不合并），追加逻辑与折叠样式一致。
   if (prefs.workFlat) {
     const flatRows = last.entries.map((entry) => ({ kind: stepKindKey(entry), entries: [entry] }));
 
@@ -2505,8 +2464,8 @@ function updateLiveTurn(node, turn) {
 
   const rows = groupWork(last.entries);
 
-  // 步骤数变了。多数情况是「又多了几步」——那就往后追加，
-  // 前面的行（包括正展开着详情的那一条）一个都不动；只有变少才重画这一组。
+  // The step count changed. Usually it grew: append, leaving earlier rows (including the one
+  // with an open detail) untouched. Only redraw the group when it shrank.
   if (body.children.length !== rows.length) {
     if (body.children.length > rows.length) {
       body.innerHTML = '';
@@ -2523,9 +2482,9 @@ function updateLiveTurn(node, turn) {
     return true;
   }
 
-  // 每一行都同步一遍，不是只刷新最后一行。
-  // 一段里并行发几个工具时，先回来的往往不是最后那一行；只更新最后一行会让它一直转圈，
-  // 直到下一次整轮重画才纠正（用户看到的就是「明明跑完了还在进行中」）。
+  // Update every row, not just the last one: with several tools in parallel the first to
+  // finish is often not the last row, so updating only the last leaves it spinning until the
+  // next full redraw (the user sees "finished but still running").
   rows.forEach((row, index) => {
     const node = body.children[index];
     if (!node) return;
@@ -2538,7 +2497,6 @@ function updateLiveTurn(node, turn) {
   return true;
 }
 
-/** 展开样式的就地更新：行头摘要与状态，内容块直接换新（跑着的输出会一直长）。 */
 function updateFlatRow(item, entry, row) {
   item.dataset.lastStep = String(entry.block?.id || '');
 
@@ -2555,8 +2513,8 @@ function updateFlatRow(item, entry, row) {
     if (!sameState(state, next)) state.replaceWith(next);
   }
 
-  // 这一步刚跑完：当场收起来，不用等下一次整轮重画。
-  // 思考不收（要一直能看见）；用户手动点过的以手动为准。
+  // This step just finished: collapse it now instead of waiting for the next full redraw.
+  // Thinking never collapses (it must stay visible); a manual click wins.
   const stepId = String(entry.block?.id || '');
   const justFinished = row.kind !== 'thinking' && entry.block?.done && !entry.block?.running;
   const session = current();
@@ -2573,7 +2531,6 @@ function updateFlatRow(item, entry, row) {
     }
   }
 
-  // 内容块整个换新：输出在长、参数变了都覆盖。思考块同理（跑着的思考一直在长）。
   const block = item.querySelector(row.kind === 'thinking' ? '.st-flat-think' : '.st-flat-block');
   if (!block) return;
   if (row.kind === 'thinking') {
@@ -2584,11 +2541,9 @@ function updateFlatRow(item, entry, row) {
   fresh.className = 'st-flat-block';
   appendSections(fresh, entry.block || {});
   block.replaceWith(fresh);
-  // 刚收起的这一步，内容块也跟着隐藏。
   if (justFinished && !hasManual) fresh.hidden = true;
 }
 
-/** 工作段标题上那行「工作中 9 步 · 47 秒」跟着走。 */
 function updateWorkHead(wrap, entries) {
   const head = wrap.querySelector('.work-head');
   if (!head) return;
@@ -2603,12 +2558,12 @@ function updateWorkHead(wrap, entries) {
     : workLabel(0, entries.length, false);
 }
 
-/** 两个状态节点长得一样吗：一样就留着老的，别把动画重置了。 */
+/** Whether two status nodes look the same: if so keep the old one, so the animation is not reset. */
 /**
- * 转圈动画的相位对齐到墙上时钟。
- * 过程区每来一条事件都可能把这一行（甚至整轮）重画，新建的节点会让 animation 从 0° 重来；
- * 事件密的时候看着就跟卡住一样。用负的 animation-delay 把相位钉在时钟上，
- * 重画多少次看到的都是同一个角度、接着转。
+ * Pin the spinner phase to the wall clock. Every event in the work panel may redraw this
+ * row (or the whole turn), and a fresh node restarts the animation at 0deg; with events
+ * arriving fast that looks frozen. A negative animation-delay pins the phase, so any
+ * number of redraws shows the same angle and keeps turning.
  */
 function spinPhase(durationMs) {
   const now = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
@@ -2622,7 +2577,6 @@ function sameState(left, right) {
   return Boolean(left.querySelector('.spin')) === Boolean(right.querySelector('.spin'));
 }
 
-/** 就地改一行：摘要、条数与状态。内容在展开的详情里，不在这儿铺。 */
 function updateLiveRow(row, entry, group) {
   row.dataset.lastStep = String(entry.block?.id || '');
 
@@ -2633,7 +2587,6 @@ function updateLiveRow(row, entry, group) {
     sum.classList.toggle('mono', summary.mono);
   }
 
-  // 连续同类会合并成「×3」，新的一条并进来时这个数字要跟着涨。
   const total = group ? group.entries.length : 1;
   const count = row.querySelector('.st-count');
   if (total > 1) {
@@ -2652,18 +2605,18 @@ function updateLiveRow(row, entry, group) {
   const state = row.querySelector('.st-state');
   if (state) {
     const next = stepStateNode(entry);
-    // 在跑的那一步每来一条事件都会进到这里。状态节点整个换掉 = 转圈动画回到 0°：
-    // 事件密的时候看着就像卡住不动（不是 CSS 或后端的锅）。内容一样就别动它。
+    // Every event of a running step lands here. Replacing the status node restarts the spinner
+    // at 0deg, which looks frozen when events are dense (not CSS, not the backend). Leave it
+    // alone when the content is unchanged.
     if (!sameState(state, next)) state.replaceWith(next);
   }
 
-  // 展开着的详情也跟着换新（正在跑的输出会一直长）。
   refreshStepDetail(entry);
 }
 
 
-/* 24 px 以内才箮「贴底」：以前是 90，稍往下拖一点就被当成在底部，
-   于是新步骤一进来就把人拽回去。 */
+/* Within 24px of the bottom counts as "at the bottom". It used to be 90, so a slight drag
+ * up still counted and every new step yanked the reader back down. */
 function atBottom() {
   return el.thread.scrollHeight - el.thread.scrollTop - el.thread.clientHeight < 24;
 }
@@ -2690,9 +2643,7 @@ function schedule(itemId) {
   });
 }
 
-/* ------------------------------------------------------------------ *
- * 渲染：顶部与输入区
- * ------------------------------------------------------------------ */
+/* ---- Rendering: header and composer ---- */
 
 function renderHeader() {
   const session = current();
@@ -2700,7 +2651,6 @@ function renderHeader() {
     el.sessionTitle.textContent = '新对话';
     el.sessionCwd.textContent = '';
     el.crumbSep.hidden = true;
-    // 模型和思考等级得等会话建好才有地方写；工作区在左侧列表和上方面包屑里看得到。
     el.wsSelectText.textContent = baseName(app.lastCwd || app.activeCwd) || '选择工作区';
     el.modelPill.hidden = true;
     closeModelPanel();
@@ -2731,7 +2681,7 @@ function renderHeader() {
   const capabilities = agentCapabilities();
   const levels = capabilities.thinkingLevels ? (session.levels && session.levels.levels) || [] : [];
   if (levels.length > 1) {
-    // 库里记的等级可能不在当前模型的可选范围（换过模型就会出现），照实显示出来。
+    // The stored level may not be in the current model option list (happens after switching models); show it as it is.
     const wanted = state.thinkingLevel || levels[0];
     const values = levels.includes(wanted) ? levels : [...levels, wanted];
     if (el.thinkingSelect.dataset.values !== values.join(',')) {
@@ -2757,18 +2707,18 @@ function renderHeader() {
   renderContext();
 }
 
-/* -------------------------------- 模型选择 -------------------------------- */
+/* ---- Model selection ---- */
 
 const modelState = { open: false, provider: '常用', query: '', focus: 0, rows: [] };
 
-/** 常用名单是全局的（跨对话、跨设备）：一个地方变了，所有面板看到的都得是同一份。 */
+/** The recent list is global (across conversations and devices): one change must be visible in every open panel. */
 app.recentModels = app.recentModels || [];
 app.compactionToasts = app.compactionToasts || {};
 
-/** 点刷新之后等多久放弃：Core 那边问 Pi 最多等 20 秒，这里再留点余量。 */
+/** How long to wait after clicking refresh: Core waits up to 20s for Pi, plus some margin. */
 let modelRefreshTimer = 0;
 
-/** 「常用」最多摆几个：超出去的从末尾挤掉。跟 Core 里的 RecentModelLimit 对齐。 */
+/** How many recents to show: older ones drop off the end. Kept in sync with RecentModelLimit in Core. */
 const RECENT_LIMIT = 7;
 
 function modelEntries() {
@@ -2776,7 +2726,6 @@ function modelEntries() {
   return (session && session.models && session.models.models) || [];
 }
 
-/** id 带前缀（magpie 的 auto、workbuddy…）就是路由，没有前缀返回空。 */
 function routeOf(entry) {
   const segments = String(entry.id || '').split('/');
   return segments.length > 1 ? segments[0] : '';
@@ -2799,7 +2748,6 @@ function formatContext(size) {
   return Math.round(size / 1000) + ' 千';
 }
 
-/** 只摆模型自带的字段：上下文、看图、思考，没有就不写。 */
 function modelMeta(entry) {
   const parts = [];
   const context = formatContext(entry.contextWindow);
@@ -2865,9 +2813,10 @@ function renderModelPill() {
 }
 
 /**
- * 最近选过的模型，最近的在前，最多 7 个。当前模型不在名单里（新建对话沿用了默认模型、
- * 或者刚在别的设备上选过）就先把它顶上——第一眼得能看见自己在用哪个。
- * 名单里的模型在 Pi 那边被删掉时就跳过，不留一行点不动的。
+ * Recently used models, newest first, at most 7. When the current model is not in the list
+ * (new conversation inheriting the default, or just picked on another device) it is pinned
+ * on top: the first glance must show which model is running. Entries deleted in Pi are
+ * skipped, so no dead row is left behind.
  */
 function recentModels(entries) {
   const session = current();
@@ -2919,7 +2868,6 @@ function visibleModels() {
   }
   if (modelState.provider === '常用') {
     const rows = recentModels(entries);
-    // 还没选过：先把全部按原来的分组摆出来，顶上留一句说明，别给一张空列表。
     return rows.length ? rows : entries;
   }
   return entries.filter((entry) => (entry.provider || '其它') === modelState.provider);
@@ -3046,7 +2994,7 @@ function renderModelPanel() {
     list.appendChild(empty);
   } else {
     const recents = recentModels(entries);
-    // 常用是按「最近用过」排的，再套一层 route 分组反而看不懂顺序。
+    // Recents are ordered by last use; grouping by route would make that order unreadable.
     const grouped = modelState.provider !== '常用' || recents.length === 0;
     if (modelState.provider === '常用' && !modelState.query && recents.length === 0) {
       const hint = document.createElement('p');
@@ -3077,7 +3025,7 @@ function renderModelPanel() {
   const keys = document.createElement('span');
   keys.textContent = '↑↓ 移动 · Enter 选中 · Esc 关闭';
 
-  // 缓存会过期，但用户在意的往往是「我刚改完配置」，所以给一个当场重取的入口。
+  // The cache expires, but what people usually care about is "I just changed the config", so there is an explicit refresh.
   const refresh = document.createElement('button');
   refresh.type = 'button';
   refresh.className = 'model-refresh';
@@ -3091,8 +3039,9 @@ function renderModelPanel() {
     refresh.textContent = '正在刷新…';
     send({ type: 'list_models', key: session.key, force: true });
 
-    // 命令发出去就没人管了：Core 那边问不到 Pi 时会回一条消息，但连接断了就什么都不回来。
-    // 超时把按钮放回来，别让面板永远停在「正在刷新…」。
+    // Once the command is sent nothing waits on it: Core replies when Pi does not answer, but
+    // a dropped connection returns nothing at all. Time out and re-enable the button instead
+    // of leaving the panel on "refreshing...".
     clearTimeout(modelRefreshTimer);
     modelRefreshTimer = setTimeout(() => {
       if (!modelState.open) return;
@@ -3113,7 +3062,7 @@ function pickModel(entry) {
   const session = current();
   if (!session) return;
 
-  // 本地先把它挪到常用最前面：选中后面板立刻重开也是新顺序，不用等 Core 往返。
+  // Move it to the top of recents locally: the panel reopens with the new order right away, without a round trip to Core.
   const key = (entry.provider || '') + '/' + entry.id;
   const rest = (app.recentModels || []).filter((item) => (item.provider || '') + '/' + item.id !== key);
   app.recentModels = [{ provider: entry.provider, id: entry.id }, ...rest].slice(0, RECENT_LIMIT);
@@ -3122,15 +3071,13 @@ function pickModel(entry) {
   closeModelPanel();
 }
 
-/* ------------------------------------------------------------------ *
- * git 分支：只读展示
- * 数据来自 Core 的 git_status（rev-parse / status --porcelain=v2 / for-each-ref），
- * 这里一个字都不写仓库——切分支、建分支都不在这个功能里。
+/* ---- Git branch: read-only display ----
+ * Data comes from Core git_status (rev-parse / status --porcelain=v2 / for-each-ref).
+ * Nothing here writes the repository: switching or creating branches is out of scope.
  * ------------------------------------------------------------------ */
 
 const gitState = { open: false, snapshot: null };
 
-/** 相对时间：面板里分支的「3 天前」自己算，不用 git 的英文相对时间。 */
 function sinceText(seconds) {
   if (!seconds) return '';
   const diff = Math.max(0, Math.round(Date.now() / 1000 - Number(seconds)));
@@ -3141,7 +3088,6 @@ function sinceText(seconds) {
   return Math.round(diff / 86400 / 30) + ' 个月前';
 }
 
-/** 改动记号：字母 + 颜色，跟 git status 对得上。 */
 function changeMark(flag) {
   switch (flag) {
     case 'new':
@@ -3154,7 +3100,6 @@ function changeMark(flag) {
   }
 }
 
-/** 长路径中间省略：留开头两级和文件名，中间用 … 省掉。 */
 function shortPath(path) {
   const parts = String(path).split(/[\\/]/);
   if (parts.length <= 3) return path;
@@ -3189,18 +3134,19 @@ function renderBranchPill() {
     behind ? '落后 ' + behind : '',
   ].filter(Boolean).join(' · ');
 
-  // 等这一帧的布局算完再量：名字一换宽度就变，同步量会读到旧的尺寸。
+  // Measure after this frame lays out: the width changes with the name, so measuring synchronously reads the old size.
   fitPills();
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fitPills);
 }
 
 /**
- * 宽度不够时按「先降目录，再降分支」的顺序收：
- * 目录在左侧列表和上方面包屑里都看得到，分支只在这里有，所以目录先让位。
+ * When space runs out, the directory gives way first, then the branch. The directory is
+ * visible in the sidebar and the breadcrumb; the branch exists only here.
  */
 /**
- * 这一行只让分支名缩：模型名与思考等级按内容走，不动它们。
- * 分支名被压出省略号时加下限（至少留几个字），再窄就只剩图标 + 改动数。
+ * Only the branch name shrinks: the model name and thinking level keep their content.
+ * When the branch name would get an ellipsis it gets a floor (a few characters); below
+ * that only the icon and the change count remain.
  */
 function fitPills() {
   if (!el.pills) return;
@@ -3318,7 +3264,7 @@ let gitAsked = { key: '', at: 0 };
 function requestGitStatus(force) {
   const session = current();
   if (!session || !session.cwd) return;
-  // 同一会话 20 秒内只问一次；点开面板时强制刷新（可能刚在终端里提交过）。
+  // Ask at most once per conversation per 20s; opening the panel forces a refresh (a commit may have happened in a terminal).
   if (!force && gitAsked.key === session.key && Date.now() - gitAsked.at < 20000) return;
   gitAsked = { key: session.key, at: Date.now() };
   send({ type: 'git_status', key: session.key });
@@ -3340,7 +3286,7 @@ function toggleGitPanel() {
   el.gitPanel.hidden = false;
   el.branchPill.setAttribute('aria-expanded', 'true');
   placeGitPanel();
-  // 点开时顺手刷新一次：可能刚在终端里提交过。
+  // Opening it also refreshes once: a commit may have happened in a terminal just now.
   requestGitStatus(true);
 }
 
@@ -3368,7 +3314,7 @@ if (typeof ResizeObserver === 'function' && el.pills) {
   new ResizeObserver(() => fitPills()).observe(el.pills);
 }
 
-/* 面板挂到 body 上用 fixed 定位，免得被输入区的裁剪和层叠顺序吃掉。 */
+/* Attached to body with fixed positioning, so the composer clipping and stacking order cannot swallow it. */
 function placeModelPanel() {
   const rect = el.modelPill.getBoundingClientRect();
   el.modelPanel.style.left = Math.max(8, rect.left) + 'px';
@@ -3414,12 +3360,10 @@ function modelLabel(entry) {
     return name;
   }
 
-  // id 带路由前缀（magpie 的 auto / workbuddy / amd…）。名字里已经写了路由就不再重复。
   const route = segments[0];
   return name.toLowerCase().includes(route.toLowerCase()) ? name : name + ' · ' + route;
 }
 
-/** 上下文的几个数：顶栏小字、输入框旁的圆环、点击提示都用这一份。 */
 function contextNumbers(usage) {
   const percent = Number(usage.percent).toFixed(1).replace(/\.0$/, '');
   const used = (usage.tokens / 1000).toFixed(0);
@@ -3427,7 +3371,7 @@ function contextNumbers(usage) {
   return { percent, used, total, text: percent + '% · ' + used + 'k/' + total + 'k' };
 }
 
-/* 圆环的周长：半径 7.4 写在 index.html 的 circle 上，改那边时这里跟着改。 */
+/* Ring circumference: the radius 7.4 lives on the circle in index.html; keep the two in sync. */
 const CTX_RING_LENGTH = 2 * Math.PI * 7.4;
 
 function renderContext() {
@@ -3444,7 +3388,6 @@ function renderContext() {
   el.ctxUsage.textContent = numbers.text;
   el.ctxUsage.title = '上下文用量';
 
-  // 输入框旁那圈：只有比例，数字放提示里。快到上限时换警示色。
   if (!el.ctxRing || !el.ctxRingFill) return;
   const fraction = Math.min(1, Math.max(0, Number(usage.percent) / 100));
   el.ctxRingFill.style.strokeDasharray = CTX_RING_LENGTH.toFixed(2);
@@ -3456,8 +3399,9 @@ function renderContext() {
 }
 
 /*
- * 会话最后一次有动静的时间。Pi 卡在某个工具里时既不发 agent_end 也不退出，
- * 界面会一直「工作中」，只有秒数在涨——看着像在干活，其实早就没输出了。
+ * When the conversation last showed any sign of life. Stuck inside a tool, Pi sends neither
+ * agent_end nor an exit, so the UI stays on "working" with only the seconds climbing: it
+ * looks busy while nothing has been output for a long time.
  */
 const QUIET_AFTER_MS = 3 * 60 * 1000;   // 3 分钟没动静：说一句「没动静」
 const STUCK_AFTER_MS = 10 * 60 * 1000;  // 10 分钟没动静：明说可能卡住了
@@ -3470,7 +3414,6 @@ function quietFor(session) {
   const since = session && app.lastEventAt.get(session.key);
   return since ? Date.now() - since : 0;
 }
-/* 工作中时在输入卡片下面走一条「工作 X 秒 · Enter 排队」。 */
 let workTicker = null;
 let workStartedAt = 0;
 
@@ -3482,7 +3425,6 @@ function stopWorkTicker() {
   workStartedAt = 0;
 }
 
-/** 这一轮是从哪句话开始的：时间点来自库里存的消息，切走再回来也接得上。 */
 function turnStartedAt(session) {
   if (!session) return 0;
   for (let index = session.items.length - 1; index >= 0; index -= 1) {
@@ -3494,8 +3436,8 @@ function turnStartedAt(session) {
 
 function paintWorkHint() {
   const session = current();
-  // 已经按了停止：Pi 收尾要等当前那步（可能是长命令）跑完，这段时间别再往上报秒数，
-  // 否则看着像「点了停止还在跑」。
+  // Stop already pressed: Pi has to finish the current step (possibly a long command) before
+  // it winds down, so stop counting seconds here. Otherwise it looks like stop did nothing.
   if (session && stopPending && stopPending.key === session.key) {
     el.hint.textContent = '正在停止 · 等 Pi 收尾';
     return;
@@ -3503,10 +3445,10 @@ function paintWorkHint() {
 
   const started = turnStartedAt(session) || workStartedAt;
   if (!started) return;
-  // 跟过程区那行用同一个换算，长跑的时候显示「8 小时 30 分」而不是「30620 秒」。
+  // Same conversion as the work panel row: a long run reads "8h 30m", not "30620s".
   const spent = formatSpent(Date.now() - started) || '不到 1 秒';
 
-  // Pi 一声不吭的时候别假装在干活：光看「工作 8 小时」根本分不清是在跑还是卡住了。
+  // When Pi says nothing, do not pretend to work: "working 8h" alone cannot tell running from stuck.
   const quiet = quietFor(session);
   if (quiet >= QUIET_AFTER_MS) {
     const idle = formatSpent(quiet);
@@ -3517,7 +3459,6 @@ function paintWorkHint() {
 
   el.hint.textContent = '工作 ' + spent + ' · Enter 排队';
 
-  // 同一条时间线：下面刷新，上面「工作 N 秒」也跟着走。
   const head = document.querySelector('.work-head[data-since]');
   if (head) {
     const title = head.querySelector('.work-title');
@@ -3534,7 +3475,6 @@ function startWorkTicker() {
   workTicker = window.setInterval(paintWorkHint, 1000);
 }
 
-/* 有没有内容决定发送键是黑的还是灰的，跟流式状态无关。 */
 function updateSendReady() {
   const session = current();
   const streaming = Boolean(session && session.streaming);
@@ -3544,7 +3484,6 @@ function updateSendReady() {
 function renderComposerState() {
   const session = current();
   const streaming = Boolean(session && session.streaming);
-  // 停止是圆底里一个白方块，发送是同尺寸的圆底加箭头。
   el.sendBtn.innerHTML = streaming
     ? '<span class="send-stop-mark"></span>'
     : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.4"/><path d="M4.2 7.2 8 3.4l3.8 3.8"/></svg>';
@@ -3611,21 +3550,18 @@ function renderExtStatus() {
 }
 
 function showWorkspace(hasSession) {
-  // 设置 / 技能 / 扩展页面占着右边的时候，不要被对话流程把正文翻回来。
+  // While a settings / skills / extensions page occupies the right side, the conversation flow must not scroll the thread back.
   if (app.view !== 'chat') return;
   el.thread.hidden = !hasSession;
   el.empty.hidden = hasSession;
   el.content.classList.toggle('is-empty', !hasSession);
 }
 
-/* ------------------------------------------------------------------ *
- * 会话流程
- * ------------------------------------------------------------------ */
+/* ---- Conversation flow ---- */
 
 function openSession(conversation) {
   if (!conversation || !conversation.id) return;
   switchView('chat');
-  // 先把当前输入框存进它自己的会话，再换。
   rememberDraft();
   const known = app.byKey.get(conversation.id);
   if (known) {
@@ -3642,7 +3578,7 @@ function openSession(conversation) {
     return;
   }
 
-  // 历史直接从 SevenStation.Core 的库里读，不再为它起 Pi 进程，所以旧对话也是秒开。
+  // History is read straight from the Core database; no Pi process is started for it, so old conversations open instantly.
   setOverlay('正在打开对话…');
   send({ type: 'open_conversation', id: conversation.id });
   app.pendingCwd = conversation.cwd || '';
@@ -3653,7 +3589,8 @@ function newSession() {
 }
 
 /**
- * 选目录：桌面壳里交给系统的对话框，浏览器里没有这条路，退回页面里那棵目录树。
+ * Pick a directory: in the desktop shell the system dialog handles it; in a browser that
+ * path does not exist, so fall back to the directory tree inside the page.
  */
 async function pickFolder(initial, onPick) {
   if (shell) {
@@ -3670,8 +3607,8 @@ async function pickFolder(initial, onPick) {
 }
 
 /**
- * 选工作区用的目录选择器：目录列表由 Seven Station Core 给（browse_dir），
- * 浏览器里也能用，不依赖桌面客户端的原生对话框。
+ * Workspace directory picker: the list comes from Core (browse_dir), so it works in a
+ * browser too and does not depend on the desktop shell native dialog.
  */
 function openDirPicker(startPath, onPick) {
   closeModal();
@@ -3785,11 +3722,12 @@ function renderDirListing(payload) {
   });
 }
 
-/* ------------------------------ 恢复会话 ------------------------------ */
+/* ---- Restoring sessions ---- */
 
 /**
- * 从 Pi 那边把旧会话收回来：左边按工作区分组，右边先看这段讲的是什么再决定恢复。
- * magpie 给的是整条 `pi --session <id>` 命令，切到那一栏粘进去，Seven Station Core 负责解析。
+ * Pull old sessions back from Pi: grouped by workspace on the left, and on the right a
+ * look at what the session was about before restoring. magpie hands over the whole
+ * `pi --session <id>` command; paste it into that column and Core parses it.
  */
 function openRestoreDialog() {
   app.restore = {
@@ -3865,7 +3803,6 @@ function renderRestoreDialog() {
   const body = document.createElement('div');
   body.className = 'restore-body' + (state.source === 'magpie' ? ' is-single' : '');
 
-  // 命令那一栏只对应一段会话，不用分左右；列表那一栏才需要。
   if (state.source === 'pi') {
     body.appendChild(makeRestoreList(state));
   }
@@ -3897,7 +3834,7 @@ function makeRestoreSearch(state) {
   input.value = state.filter;
   row.appendChild(input);
 
-  // 输入时只重画列表，不重画输入框，否则光标每敲一下就跳回开头。
+  // While typing, redraw the list only, never the input: otherwise the caret jumps to the start on every keystroke.
   input.addEventListener('input', () => {
     state.filter = input.value;
     const list = el.modal.querySelector('.restore-list');
@@ -4109,8 +4046,8 @@ function renderRestorePreview(state, preview) {
 }
 
 /**
- * 恢复时的进度（原型 G2）：读大文件按字节走，写库按条数走。
- * 只在超过 250 ms 还没做完时才出现，两三百毫秒的那种不闪一下。
+ * Restore progress: large files report by bytes, database writes by row count. It only
+ * appears after 250ms, so a fast restore does not flash a bar.
  */
 function makeRestoreProgress(state) {
   const card = document.createElement('div');
@@ -4208,7 +4145,7 @@ function makeRestoreFoot(state) {
 
   const cancel = document.createElement('button');
   cancel.className = 'ghost-btn';
-  // 恢复是 Seven Station Core 那边接着干的事，关掉窗口不会取消它，所以按钮说实话。
+  // Restoring continues on the Core side and closing the window does not cancel it, so the button tells the truth.
   cancel.textContent = state.restoring ? '关掉这个窗口' : '取消';
   cancel.addEventListener('click', () => {
     if (state.restoring) endRestore(state);
@@ -4274,7 +4211,6 @@ function shortWhen(ms) {
 }
 
 function askCwd() {
-  // 桌面壳里直接开系统的选目录对话框，省掉中间那层自己画的。
   if (shell) {
     pickFolder(app.cwdDraft || app.lastCwd || app.activeCwd || '', (picked) => {
       if (picked) startSession(picked);
@@ -4389,7 +4325,6 @@ function startSession(cwd) {
   }
 }
 
-/* 侧栏：折叠状态记在本地，重开还是上次的样子 */
 function setSidebar(open) {
   closeModelPanel();
   el.windowEl.classList.toggle('sidebar-collapsed', !open);
@@ -4397,16 +4332,14 @@ function setSidebar(open) {
   try {
     localStorage.setItem('sevenstation.sidebar', open ? '1' : '0');
   } catch {
-    // 无痕模式写不了，忽略。
   }
 }
 
 el.collapseBtn.addEventListener('click', () => setSidebar(false));
 el.sidebarToggle.addEventListener('click', () => setSidebar(true));
 
-/* ------------------------------------------------------------------ *
- * 桌面壳：窗口边框、最小化这些交给系统（Tauri 用系统标题栏），
- * 页面这边只保留一件跟壳有关的事——选目录时开系统的对话框
+/* ---- Desktop shell: window frame and minimize are the system (Tauri uses the system ----
+ * title bar). The page keeps one shell-related job: opening the system folder dialog.
  * ------------------------------------------------------------------ */
 
 const shell = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core : null;
@@ -4430,9 +4363,7 @@ el.threadsNav.addEventListener('click', () => switchView('chat'));
 el.skillsNav.addEventListener('click', () => switchView('skills'));
 el.extensionsNav.addEventListener('click', () => switchView('extensions'));
 
-/* ------------------------------------------------------------------ *
- * 页面视图：设置 / 技能 / 扩展（右边整块切换，不用弹窗）
- * ------------------------------------------------------------------ */
+/* ---- Page views: settings / skills / extensions (whole right side switches, no dialogs) ---- */
 
 const PAGE_TITLES = { settings: '设置', skills: '技能', extensions: '扩展' };
 
@@ -4517,7 +4448,7 @@ function makePageCard(title, note) {
   return card;
 }
 
-/** 打字时误按不会停：默认关，开了才会在模型干活时打断。 */
+/** Accidental key presses must not stop a run: off by default, and when on it only interrupts while the model works. */
 function makeInterruptToggle() {
   const row = document.createElement('div');
   row.className = 'kv-row kv-row-toggle';
@@ -4555,8 +4486,9 @@ function makeInterruptToggle() {
 }
 
 /**
- * 完成通知的开关：只有桌面客户端会弹（浏览器里没有壳），所以这张卡也只在有壳时出现，
- * 开关按设备存本机——手机上不显示，也不会跟着 Core 同步到别的机器。
+ * Notification toggle: only the desktop client can show one (a browser has no shell), so
+ * this card only appears when a shell is present, and the setting is stored per device:
+ * phones do not show it and it is never synced through Core.
  */
 function renderNotifyCard() {
   if (!clientInvoke()) return null;
@@ -4644,7 +4576,7 @@ function listenText() {
   return listen + (/127\.0\.0\.1|localhost/.test(listen) ? '（只本机能连）' : '（局域网可连）');
 }
 
-/* -------------------------------- 设置 -------------------------------- */
+/* ---- Settings ---- */
 
 function renderAppearanceCard() {
   const card = makePageCard('外观');
@@ -4718,7 +4650,6 @@ function renderAppearanceCard() {
   block.appendChild(group('配色', paletteRow));
   block.appendChild(group('用户气泡', bubbleRow));
 
-  // 过程区样式：两种并列的展现方式，只影响这台设备。
   const flatSeg = document.createElement('div');
   flatSeg.className = 'seg';
   for (const option of [{ id: false, name: '折叠' }, { id: true, name: '展开' }]) {
@@ -4729,7 +4660,6 @@ function renderAppearanceCard() {
     button.addEventListener('click', () => {
       prefs.workFlat = option.id;
       savePrefs();
-      // 重画当前对话才能生效。
       renderThread();
       card.replaceWith(renderAppearanceCard());
     });
@@ -4737,7 +4667,6 @@ function renderAppearanceCard() {
   }
   block.appendChild(group('过程区', flatSeg));
 
-  // 思考用不用斜体：只有展开样式下才有意义（折叠样式的思考在详情面板里，样式另算）。
   if (prefs.workFlat) {
     const row = document.createElement('div');
     row.className = 'kv-row kv-row-toggle';
@@ -4766,7 +4695,6 @@ function renderAppearanceCard() {
       savePrefs();
       toggle.classList.toggle('is-on', prefs.thinkItalic);
       toggle.setAttribute('aria-checked', prefs.thinkItalic ? 'true' : 'false');
-      // 重画当前对话才能生效。
       renderThread();
     });
 
@@ -4780,9 +4708,9 @@ function renderAppearanceCard() {
 }
 
 /**
- * 字体大小：按区域各选一档。
- * 正文读起来累就放大，过程区想多塞点就缩小，两边互不牵连；
- * 只存这台设备的 localStorage，不进 Seven Station Core 的设置。
+ * Font size: one level per region. Body text can grow when reading is tiring while the work
+ * panel shrinks to fit more; the two do not affect each other. Stored in this device
+ * localStorage only, never in Core settings.
  */
 function renderFontCard() {
   const card = makePageCard('字体大小', '只影响这台设备上的显示，不写进 Seven Station Core 的设置。');
@@ -4801,7 +4729,7 @@ function renderFontCard() {
       button.classList.toggle('is-on', appearance.fonts[region.id] === step.id);
       button.addEventListener('click', () => {
         setAppearance({ fonts: { [region.id]: step.id } });
-        // 字号一变，换行、行高、输入框高度都要重算，重画这一张卡片最省事。
+        // A font size change affects wrapping, line height and input height; redrawing this card is the simplest way to recompute.
         card.replaceWith(renderFontCard());
         if (typeof autoGrow === 'function') autoGrow();
       });
@@ -4825,8 +4753,8 @@ function renderFontCard() {
 }
 
 /**
- * 桌面客户端才有的桥：Tauri 注入的全局对象。浏览器里打开页面时它不存在，
- * 所以「这台设备连的 Seven Station Core」这一块在网页访问时不出现。
+ * Shell bridge that only the desktop client has: the global Tauri injects. In a browser it
+ * does not exist, so the "Core this device connects to" block is hidden for web access.
  */
 function clientInvoke() {
   const bridge = window.__TAURI__;
@@ -4835,8 +4763,8 @@ function clientInvoke() {
 }
 
 /**
- * 这台设备自己的连接设置。装在别的机器上的客户端只认这一份，
- * Seven Station Core 那台机器上的设置与它无关。
+ * Connection settings for this device. A client installed on another machine uses only
+ * this copy; settings on the Core machine are irrelevant to it.
  */
 function renderClientCenterCard() {
   const invoke = clientInvoke();
@@ -4917,8 +4845,8 @@ function renderClientCenterCard() {
 
 
 /**
- * 访问令牌。网页版（手机浏览器、别的电脑）打开这个页面时，这里是唯一的入口；
- * 桌面客户端里也能用，只是它还有一份自己的地址设置。
+ * Access token. For web access (phone browser, another computer) this is the only way in;
+ * the desktop client can use it too, but it also has its own address setting.
  */
 function renderTokenCard() {
   const card = makePageCard('访问令牌');
@@ -4989,10 +4917,10 @@ function renderTokenCard() {
   return card;
 }
 
-/* ------------------------------------------------------------------ *
- * 更新：Pi 自己与扩展有没有新版
- * Seven Station Core 每 6 小时查一次，结果推过来；这里只负责照着画。
- * 没有更新就什么都不露——一个「都是最新」的常驻提示只会占地方。
+/* ---- Updates: new Pi and extension versions ----
+ * Core checks every 6 hours and pushes the result; this only draws it.
+ * Nothing is shown when everything is current: a permanent "all up to date" strip only
+ * takes space.
  * ------------------------------------------------------------------ */
 
 function updateSummary() {
@@ -5058,8 +4986,9 @@ function startUpgrade(stopRunning) {
 }
 
 /*
- * 有对话在干活时点升级：先说清楚这一轮会被打断，再问要不要现在升。
- * 不弹浏览器那个 confirm——它在壳里又丑又挡，这里用同一套 modal。
+ * Upgrading while a turn is running: say the turn will be interrupted, then ask whether to
+ * upgrade now. Not the browser confirm (ugly and blocking inside the shell): the same modal
+ * used elsewhere.
  */
 function confirmUpgradeRunning(running) {
   closeModal();
@@ -5102,7 +5031,7 @@ function confirmUpgradeRunning(running) {
   el.modal.hidden = false;
 }
 
-/** 升级期间把三处入口都按住：一次只能跑一个，重复点没有意义。 */
+/** Lock all three entry points during an upgrade: only one can run, and repeated clicks do nothing. */
 function setUpgradeBusy(busy) {
   el.updGo.disabled = busy;
   el.updGo.textContent = busy ? '正在升级…' : '升级';
@@ -5113,14 +5042,14 @@ function setUpgradeBusy(busy) {
 }
 
 /**
- * 升级只有两种状态进卡片：开始（转圈）和结束（原地换字）。
- * 中间那些下载进度不刷到界面上——一张卡片翻个面就够了，别让人读 npm 的日志。
+ * Only two states reach the card: start (spinner) and end (text swaps in place). Download
+ * progress is not streamed to the UI: one card flipping over is enough, nobody wants to read
+ * npm logs.
  */
 let upgradeCard = null;
 
 function handleUpdateJob(message) {
   if (message.state === 'running') {
-    // Pi 升完还要升扩展：还是这一张卡片，只换字。
     const text = message.target === 'extensions'
       ? '正在更新扩展…'
       : `正在升级 Pi${message.from && message.to ? ` ${message.from} → ${message.to}` : ''}…`;
@@ -5284,8 +5213,9 @@ function renderRuntimeCard() {
 }
 
 /**
- * 一张卡片画不出来不该把整页连带拖走：出错记到控制台，后面的照画。
- * （2026-11-23：卡片里引用错一个函数，结果「运行时」往后整段设置都消失了，界面上也没有任何提示。）
+ * One card failing to render must not take the page with it: log the error and keep going.
+ * (2026-11-23: one wrong function reference in a card made the whole "runtime" section and
+ * everything below it disappear with no visible message.)
  */
 function appendCard(build) {
   try {
@@ -5314,7 +5244,7 @@ function renderSettingsPage() {
   el.pageInner.appendChild(connection);
   appendCard(renderTokenCard);
 
-  // 只有装成桌面客户端时才有本机设置（浏览器里直接打开页面拿不到这个桥）。
+  // Local settings only exist when installed as the desktop client (a plain browser page has no bridge).
   appendCard(renderClientCenterCard);
   appendCard(renderNotifyCard);
 
@@ -5423,7 +5353,6 @@ function renderSettingsPage() {
   style.appendChild(styleBar);
   el.pageInner.appendChild(style);
 
-  // 按钮跟标题站同一行，卡片里就只剩一条竖向流：标题 → 说明 → 日志。
   const logs = makePageCard();
   const logsHead = document.createElement('div');
   logsHead.className = 'card-head';
@@ -5444,7 +5373,7 @@ function renderSettingsPage() {
   el.pageInner.appendChild(logs);
 }
 
-/* -------------------------------- 技能 -------------------------------- */
+/* ---- Skills ---- */
 
 function renderSkillsPage() {
   const data = app.skills;
@@ -5525,11 +5454,12 @@ function requestSkills() {
   send({ type: 'list_skills', cwd: app.activeCwd || app.lastCwd || '' });
 }
 
-/* -------------------------------- 扩展 -------------------------------- */
+/* ---- Extensions ---- */
 
 /**
- * 压缩卡片跟着当前对话走：卡片是全局 DOM，切到别的对话还挂着，
- * 看起来就像那个对话也在压缩。切走就藏，切回来（压缩还没结束的话）再显。
+ * The compaction card follows the current conversation: the card is global DOM, so it stays
+ * visible when switching away, which looks like the other conversation is compacting too.
+ * Hide it on switch and show it again on return (if compaction has not finished).
  */
 function syncCompactionToasts() {
   for (const [key, handle] of Object.entries(app.compactionToasts)) {
@@ -5538,8 +5468,9 @@ function syncCompactionToasts() {
 }
 
 /**
- * 更新快照按 source 建索引。快照是 Core 每 6 小时查一次的（或手动点「检查更新」），
- * 扩展页不自己发检查：两边共用同一份结果，看到的是同一个事实。
+ * Index the update snapshot by source. Core checks every 6 hours (or on an explicit
+ * "check for updates"); the extensions page never triggers its own check. Both read the
+ * same result, so they show the same facts.
  */
 function updateBySource() {
   const map = new Map();
@@ -5661,7 +5592,7 @@ function renderExtensionsPage() {
 }
 
 function requestExtensions() {
-  // 扩展命令是 Pi 报的，Seven Station Core 只认缓存。手上有开着的对话就顺手让它报一遍。
+  // Extension commands are reported by Pi and Core only caches them. If a conversation is open, ask it to report once.
   const session = current();
   if (session && !session.commands) {
     send({ type: 'list_commands', key: session.key });
@@ -5819,9 +5750,7 @@ el.compactBtn.addEventListener('click', () => {
   }
 });
 
-/* ------------------------------------------------------------------ *
- * 输入与发送
- * ------------------------------------------------------------------ */
+/* ---- Input and sending ---- */
 
 function autoGrow() {
   el.input.style.height = 'auto';
@@ -5836,14 +5765,13 @@ el.input.addEventListener('input', () => {
 });
 
 /**
- * 草稿按会话存。
- * 以前只有一个输入框：在 A 里打了一段话没发，切到 B 直接回车，那段话就发到 B 去了。
- * 现在切会话就换一份草稿，谁也不串。
+ * Drafts are per conversation. There used to be one input box: type something in A without
+ * sending, switch to B and press Enter, and it went to B. Now switching swaps the draft, so
+ * nothing leaks across.
  */
 function rememberDraft() {
   const key = app.currentKey;
   if (!key) return;
-  // 正在改队列里的某一条：输入框里装的是那条消息，不是草稿。
   if (queueEditId) return;
 
   const text = el.input.value;
@@ -5862,7 +5790,6 @@ function restoreDraft(key) {
     updateSendReady();
   }
 
-  // 附件跟着会话换，谁也不带谁的东西过去。
   app.attachments = ((key && app.attachmentDrafts.get(key)) || []).slice();
   renderAttachments();
 }
@@ -5897,7 +5824,6 @@ document.addEventListener('keydown', (event) => {
   if (!event.ctrlKey || event.altKey || event.metaKey) return;
   const key = event.key.toLowerCase();
 
-  // 在输入框里也要能用，这几个组合不跟打字冲突。
   if (key === 'k') {
     event.preventDefault();
     askCwd();
@@ -5942,9 +5868,7 @@ document.addEventListener('keydown', (event) => {
   }
 });
 
-/* ------------------------------------------------------------------ *
- * 输入补全：@ 找文件，/ 找命令
- * ------------------------------------------------------------------ */
+/* ---- Composer completion: @ finds files, / finds commands ---- */
 
 const completion = { kind: '', items: [], index: 0, start: 0, end: 0, query: '' };
 let completionTimer = 0;
@@ -6091,18 +6015,16 @@ function acceptCompletion() {
   closeCompletion();
   autoGrow();
 
-  // 补完目录接着补里面的内容，省得再打一次 @。
   if (item.dir) {
     queueCompletion();
   }
 }
 
-/** 停止要跟 Core 说一声才生效，这中间给一条「正在停止」，别让人以为没点上。 */
+/** Stopping only takes effect once Core acknowledges it; show "stopping" in between so the click does not look ignored. */
 function requestStop(session) {
   if (!session) return;
-  // 已经在停了：再点没有意义，也别重复发 abort。
   if (stopPending && stopPending.key === session.key) return;
-  // 这一轮其实已经结束了：说一句，别让人对着没反应的按钮猜。
+  // The turn is actually over: say so instead of leaving the user guessing at a button that does nothing.
   if (!session.streaming) {
     toast('这一轮已经结束了');
     return;
@@ -6113,7 +6035,7 @@ function requestStop(session) {
   const pending = { key: session.key, handle: statusToast('正在停止') };
   stopPending = pending;
 
-  // 万一 Core 那边没回音，别让圈一直转。
+  // If Core never answers, do not let the ring spin forever.
   window.setTimeout(() => {
     if (stopPending !== pending) return;
     stopPending = null;
@@ -6179,7 +6101,7 @@ function exportMarkdown() {
 el.exportBtn.addEventListener('click', exportMarkdown);
 
 /* ------------------------------------------------------------------ *
- * 终端：每条对话一个常驻 shell，输出是 Seven Station Core 广播过来的
+ * Terminal: one persistent shell per conversation; output is broadcast by Core
  * ------------------------------------------------------------------ */
 
 const terminal = { history: [], cursor: -1 };
@@ -6225,7 +6147,7 @@ function runTerminalLine() {
   terminal.cursor = terminal.history.length;
   el.terminalInput.value = '';
 
-  // PowerShell 读标准输入时不会回显命令，界面上自己补一行。
+  // PowerShell does not echo commands when reading stdin, so the UI adds the line itself.
   appendTerminal('> ' + line + '\n');
   send({ type: 'terminal_input', key: session.key, text: line });
 }
@@ -6233,7 +6155,7 @@ function runTerminalLine() {
 el.terminalBtn.addEventListener('click', () => showTerminal(el.terminalPanel.hidden));
 
 /* ------------------------------------------------------------------ *
- * 工作区文件：只读浏览与预览
+ * Workspace files: read-only browsing and preview
  * ------------------------------------------------------------------ */
 
 function openFiles(path) {
@@ -6249,8 +6171,9 @@ function openFiles(path) {
 }
 
 /*
- * 面板头部那行路径：按「/」分成一段段，点哪段就回到哪一级（跟资源管理器地址栏一样）。
- * 向上那颗只管退一级；已经在最上层时它没地方可去，灰掉等着。
+ * The path line in the panel header: split on "/", click a segment to jump to that level
+ * (like the Explorer address bar). The up button only goes one level; at the top it has
+ * nowhere to go, so it greys out and waits.
  */
 let filesViewPath = '';
 
@@ -6272,7 +6195,7 @@ function paintFilesPath(path) {
   parts.forEach((part, index) => {
     walked = walked ? walked + '/' + part : part;
 
-    // 根那颗本身就是「/」，第一段前面不再补分隔符，不然会显示成「/ / src」。
+    // The root segment is "/" itself, so no separator before the first segment (otherwise it reads "/ / src").
     if (index > 0) {
       const sep = document.createElement('span');
       sep.className = 'files-crumb sep';
@@ -6422,9 +6345,9 @@ el.terminalInput.addEventListener('keydown', (event) => {
 });
 
 /**
- * 先把这句话画在对话里再发出去。
- * 等 Pi 把话收下再显示（实测 3~4 秒）会让人以为卡住了；实际投递的细节不必暴露。
- * Core 那边收到真正的用户消息后，把这条回显换成正牌。
+ * Draw the message in the thread first, then send. Waiting for Pi to take it (measured
+ * 3-4s) makes it look stuck; the delivery detail is not something to expose. When Core
+ * receives the real user message it swaps this echo for the real one.
  */
 function echoPrompt(session, text, images, payloadImages) {
   if (!session) return;
@@ -6451,7 +6374,7 @@ function echoPrompt(session, text, images, payloadImages) {
   }
 }
 
-/** 气泡左边那个小圈：转着 = 还没确认，淡出 = 确认了，红圈 = 没发出去。 */
+/** The small ring left of the bubble: spinning = not acknowledged yet, fading = acknowledged, red = not sent. */
 function sendStateNode(item) {
   if (item.state === 'failed') {
     const button = document.createElement('button');
@@ -6475,7 +6398,7 @@ function sendStateNode(item) {
   return dot;
 }
 
-/** 没发出去时点那个红圈：重新发送、删除这条，还是先放着。 */
+/** Clicking the red ring after a failed send: resend, delete, or leave it for later. */
 function askResend(item) {
   closeModal();
 
@@ -6527,7 +6450,7 @@ function askResend(item) {
   again.focus();
 }
 
-/** 重发一条失败的：圈先转回去，再按原来的内容发一次。 */
+/** Resend a failed one: spin the ring back up, then send the original content again. */
 function retryEcho(item) {
   const session = current();
   if (!session) return;
@@ -6544,7 +6467,7 @@ function retryEcho(item) {
   send(message);
 }
 
-/** 提示失败：还没被确认的那条改成红圈留着，让人自己决定重发还是删掉。 */
+/** Report failure: turn the unacknowledged bubble red and keep it, so the user decides whether to resend or delete. */
 function markEchoesFailed(key) {
   const session = key ? app.byKey.get(key) : current();
   if (!session) return;
@@ -6567,7 +6490,7 @@ function markEchoesFailed(key) {
 function submitPrompt() {
   const text = el.input.value.trim();
 
-  // 正在编辑队列里的某一条：回车是「存回去」，不是发新消息。
+  // Editing a queued entry: Enter saves it back, it does not send a new message.
   if (queueEditId) {
     const id = queueEditId;
     if (!text) {
@@ -6583,7 +6506,6 @@ function submitPrompt() {
 
   const session = current();
   if (!session) {
-    // 还没有对话时，直接用当前工作区建一个，再把这句话发出去。
     const cwd = app.lastCwd || app.activeCwd;
     if (!cwd) {
       askCwd();
@@ -6611,7 +6533,7 @@ function submitPrompt() {
     }));
   }
 
-  // 排队中的话不进对话，只看得到待发送面板；空闲时立刻把这句话画出来。
+  // Queued text never joins the thread; it is visible only in the pending panel. When idle the message is drawn immediately.
   if (!session.streaming) {
     echoPrompt(
       session,
@@ -6622,11 +6544,11 @@ function submitPrompt() {
   }
 
   send(message);
-  // 刚发的对话会被顶到侧栏最前：列表也回到顶部，不必自己滚上去找（老对话翻在下面时尤其明显）。
+  // A just-sent conversation jumps to the top of the sidebar, so scroll the list back up too: otherwise an old conversation sitting lower hides your own message.
   app.pendingListTop = true;
   el.sessionList.scrollTop = 0;
   el.input.value = '';
-  // 发出去了就不算草稿，切回来别再冒出来。
+  // Once sent it is no longer a draft: switching back must not resurrect it.
   app.drafts.delete(session.key);
   app.attachmentDrafts.delete(session.key);
   app.attachments = [];
@@ -6636,7 +6558,7 @@ function submitPrompt() {
 
 el.attachBtn.addEventListener('click', () => el.fileInput.click());
 
-// 圆环上的数字只有提示里看得到；手机没有悬停，点一下也要能读出具体数值。
+// The number on the ring is only in the tooltip; phones have no hover, so a tap must also read out the exact value.
 if (el.ctxRing) {
   el.ctxRing.addEventListener('click', () => {
     const session = current();
@@ -6653,9 +6575,9 @@ el.fileInput.addEventListener('change', async () => {
   await addImageFiles(files);
 });
 
-/* 路径链接上的右键菜单
- * 浏览器自带的那套（在新窗口中打开链接 / 将链接另存为 / 复制链接）对文件路径毫无意义，
- * 链接的 href 还是 #，点了也没用。所以在路径链接上换成我们自己的几项。
+/* Context menu on path links.
+ * The browser menu (open in new window / save link as / copy link) is meaningless for file
+ * paths, and href is # anyway, so it is replaced with our own entries.
  * -------------------------------------------------------------------- */
 
 let pathMenu = null;
@@ -6732,7 +6654,6 @@ function showPathMenu(x, y, path) {
 
   document.body.appendChild(node);
 
-  // 贴着鼠标，但不许出窗口边界。
   const box = node.getBoundingClientRect();
   const left = Math.min(x, window.innerWidth - box.width - 8);
   const top = Math.min(y, window.innerHeight - box.height - 8);
@@ -6743,8 +6664,9 @@ function showPathMenu(x, y, path) {
 }
 
 /**
- * 侧栏对话项的右键菜单：「刷新」让这个对话的 Pi 重读 agents / skills / prompts / 扩展
- * （改完 AGENTS.md 或某个 skill 不用重启 Core），「重命名对话」从右上角挪到这里。
+ * Context menu on a sidebar conversation: "refresh" makes that conversation Pi re-read
+ * agents / skills / prompts / extensions (no Core restart after editing AGENTS.md or a
+ * skill); "rename conversation" moved here from the top-right corner.
  */
 let sessionMenu = null;
 
@@ -6785,7 +6707,7 @@ function showSessionMenu(x, y, conversation) {
       renameConversation(session);
       return;
     }
-    // 右键的不是当前对话：只改库里的名字，不动界面上的标题。
+    // Right-clicked a conversation that is not the current one: rename in the database only, leave the visible title alone.
     askRenameById(conversation);
   });
 
@@ -6846,7 +6768,6 @@ document.addEventListener('contextmenu', (event) => {
   const link = event.target.closest('.link-path');
   if (!link || !link.dataset.path) return;
 
-  // 拦下来就不会再弹浏览器那三项了。
   event.preventDefault();
   showPathMenu(event.clientX, event.clientY, link.dataset.path);
 });
@@ -6875,7 +6796,6 @@ document.addEventListener('keydown', (event) => {
   if (had) event.stopPropagation();
 }, true);
 
-/* 图片可以直接粘、也可以拖进窗口 */
 document.addEventListener('click', (event) => {
   const pathLink = event.target.closest('.link-path');
   if (pathLink) {
@@ -6884,7 +6804,7 @@ document.addEventListener('click', (event) => {
     return;
   }
 
-  // 正文里的地址：壳里自己开浏览器，浏览器里就走默认行为。
+  // URLs in the body: the shell opens its own browser; in a browser, default behaviour.
   const outLink = event.target.closest('.md a[href], .msg a[href]');
   const href = outLink && outLink.getAttribute('href');
   if (href && /^https?:/i.test(href)) {
@@ -6942,7 +6862,7 @@ el.jumpBottom.addEventListener('click', () => {
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
-  // 别的设备可能改过东西，切回来时对一下。
+  // Another device may have changed things; reconcile when switching back.
   send({ type: 'list_conversations' });
   const session = current();
   if (session) send({ type: 'refresh_state', key: session.key });
@@ -6981,8 +6901,8 @@ document.addEventListener('drop', async (event) => {
 });
 
 /**
- * 截图动辄 4K，原样塞进去对话会变得很重。超过 1600 像素就等比缩一下，
- * 透明图仍存 PNG，其它转 JPEG。
+ * Screenshots are often 4K and make a conversation heavy. Anything over 1600px is scaled
+ * down proportionally; transparent images stay PNG, everything else becomes JPEG.
  */
 async function prepareImage(file) {
   const dataUrl = await new Promise((resolve, reject) => {
@@ -7046,13 +6966,13 @@ async function addImageFiles(files) {
 }
 
 /* ------------------------------------------------------------------ *
- * 宿主消息分发
+ * Host message dispatch
  * ------------------------------------------------------------------ */
 
 let pendingCwd = '';
 
 function dispatch(message) {
-  // 每个带会话标识的消息都算「有动静」：界面靠它区分「在干活」和「卡住了」。
+  // Any message carrying a conversation id counts as a sign of life: that is how the UI tells "working" from "stuck".
   if (typeof message.key === 'string' && message.key) touchSession(message.key);
 
   switch (message.type) {
@@ -7071,7 +6991,7 @@ function dispatch(message) {
         app.agents = message.agents;
         app.agent = message.agents[0] || null;
       }
-      // 侧栏的数量一开始就要有，别等点进页面才去读。
+      // The sidebar count must exist from the start, not only after opening the page.
       if (!app.skills) requestSkills();
       if (!app.extensions) requestExtensions();
       if (message.listen) {
@@ -7089,7 +7009,7 @@ function dispatch(message) {
       break;
 
     case 'path_check': {
-      // 只提示，不拦人：Seven Station Core 那边建对话时本来就会校验目录。
+      // Hint only, never block: Core validates the directory when creating the conversation anyway.
       const hint = el.modal.querySelector('.modal-hint');
       if (hint) {
         hint.textContent = message.exists ? '' : message.reason || '';
@@ -7115,7 +7035,7 @@ function dispatch(message) {
       app.updates = message;
       renderUpdateStrip();
       renderNavUpdate();
-      // 扩展页也画更新状态（行内徽标）：快照到了就跟着重画，别让人手动刷新。
+      // The extensions page also draws update state (inline badge): redraw when the snapshot arrives, so nobody has to refresh by hand.
       if (app.view === 'settings' || app.view === 'extensions') renderPage(app.view);
       break;
 
@@ -7130,7 +7050,6 @@ function dispatch(message) {
       break;
 
     case 'log_tail': {
-      // 日志就在设置页里，读完直接铺到那一块，不再另开弹窗。
       app.logTail = message;
       if (app.view !== 'settings') {
         switchView('settings');
@@ -7155,7 +7074,7 @@ function dispatch(message) {
       }
       syncStreamingFromList(app.sessions);
       renderSessionList();
-      // 重建列表不会自己回顶，刚发过消息就补一次：不然落在下面的老对话上看不到自己那条。
+      // Rebuilding the list does not scroll back to the top by itself; right after sending, restore it once, otherwise an old conversation further down hides your own message.
       if (app.pendingListTop) {
         app.pendingListTop = false;
         el.sessionList.scrollTop = 0;
@@ -7283,7 +7202,7 @@ function dispatch(message) {
     case 'file_completions': {
       const session = app.byKey.get(message.key);
       if (!session || completion.kind !== 'file') break;
-      // 只认最后一次请求，慢回来的结果丢掉。
+      // Only the last request counts; a slow response that arrives late is dropped.
       if (message.query !== completion.query) break;
       renderCompletions(message.items || []);
       break;
@@ -7303,7 +7222,7 @@ function dispatch(message) {
       break;
 
     case 'recent_models':
-      // 别的对话或别的设备选过模型：这份名单是全局的，收到就换。
+      // Another conversation or another device picked a model: this list is global, take the new one.
       app.recentModels = Array.isArray(message.items) ? message.items : [];
       if (modelState.open) renderModelPanel();
       break;
@@ -7379,11 +7298,11 @@ function onSessionState(message) {
   if (previous) {
     session.models = previous.models;
     session.levels = previous.levels;
-    // 展开状态跟着会话走：重新拉一遍状态、断线重连回来都不该把展开的步骤回弹。
+    // Open state follows the conversation: re-pulling state or reconnecting must not collapse expanded steps.
     session.ui = previous.ui;
   }
 
-  // 还没有会话时打的字（先选工作区那一步）：别在会话建好时被换掉了，直接认领成它的草稿。
+  // Text typed before a conversation exists (the "pick a workspace" step): do not let it be replaced when the conversation is created, adopt it as its draft.
   if (!app.currentKey && !queueEditId && el.input.value.trim()) {
     app.drafts.set(key, el.input.value);
   }
@@ -7406,8 +7325,7 @@ function onSessionState(message) {
   if (!session.models) {
     send({ type: 'list_models', key });
   }
-  // 第一次打开这条对话时它不在缓存里，走的是这条路径——不在这里问，
-  // 分支胶囊要等切走再切回来（命中缓存）才出来。
+  // The first open of a conversation is not in the cache and takes this path; if the branch is not queried here, the pill only appears after switching away and back (cache hit).
   requestGitStatus();
   send({ type: 'list_conversations' });
 
@@ -7432,12 +7350,12 @@ function onOlderMessages(message) {
 
   session.raw = older.concat(session.raw);
   const built = buildItems(session.raw);
-  // 正在生成的那条还没进 raw（要等 message_end），重建时单独留住。
+  // The message being generated is not in raw yet (it waits for message_end); keep it separately on rebuild.
   if (session.liveId) {
     const live = session.items.find((item) => item.id === session.liveId);
     if (live) built.items.push(live);
   }
-  // 没被 Core 确认的回显不在 raw 里，重建时要接回末尾，否则气泡会凭空消失。
+  // Unacknowledged echoes are not in raw; re-attach them at the end on rebuild, otherwise the bubble vanishes.
   const pending = session.items.filter((item) => item.echo && item.state !== 'sent');
   session.items = built.items;
   if (pending.length) session.items.push(...pending);
@@ -7455,18 +7373,19 @@ function onModels(message) {
   if (Array.isArray(message.recent)) app.recentModels = message.recent;
   if (message.key === app.currentKey) {
     renderHeader();
-    // 面板开着就重画：刷新按钮的「正在刷新…」靠这一次重画复位。
+    // Redraw if the panel is open: the refresh button "refreshing..." resets through this redraw.
     if (modelState.open) renderModelPanel();
-    // 设置页正开着的话，把「模型目录」那一行的时间换掉。
     if (app.modelsAt) renderPage('settings');
   }
 }
 
 
 /*
- * 侧栏那条「工作中」来自 Core 的 working，对话里那颗停止键来自本地的 session.streaming。
- * Core 重启（装包就是）会把还在跑的那一轮一起带走，本地却还挂在「正在跑」上——两处就对不上。
- * 这里以 Core 为准：它说在跑就在跑；它说不跑时要谨慎，刚发出去还没被认领的那条不能打回空闲。
+ * The sidebar "working" comes from Core (working), the stop button in the thread from local
+ * session.streaming. A Core restart (installing does that) takes the running turn with it
+ * while the local flag stays on "running" - the two disagree. Core wins: if it says
+ * running, it is; when it says not running, be careful, a just-sent message that is not
+ * acknowledged yet must not be marked idle.
  */
 function syncStreamingFromList(items) {
   for (const entry of items) {
@@ -7483,7 +7402,7 @@ function syncStreamingFromList(items) {
     if (!session.streaming) continue;
     if (session.liveId) continue;
     if (session.items.some((item) => item.echo && item.state === 'sending')) continue;
-    // 发出到 Core 认领之间有几百毫秒，这段时间里它还会说「没在跑」。
+    // A few hundred ms pass between sending and Core acknowledging; during that window it still says "not running".
     if (Date.now() - (session.sentAt || 0) < 8000) continue;
 
     session.streaming = false;
@@ -7493,7 +7412,7 @@ function syncStreamingFromList(items) {
   }
 }
 
-/** 连接刚接上：本地那些「正在跑」都不作数了，等 Core 的话。 */
+/** Just connected: none of the local "running" flags count any more; wait for Core. */
 function dropStaleStreaming() {
   let touched = false;
   for (const session of app.byKey.values()) {
@@ -7510,9 +7429,11 @@ function dropStaleStreaming() {
 }
 
 /**
- * 一轮跑完时提醒一声：窗口有焦点说明人就在跟前，别打扰；切去干别的或者最小化了才弹。
- * 判定在壳里做（看窗口焦点），这里只负责把内容送过去。浏览器里打开时没有壳，直接跳过。
- * 标题固定说「发生了什么」，正文才说哪个对话——回答内容不进通知，一眼扫过去就知道该看哪条。
+ * Notify when a turn ends: if the window has focus the user is right there, do not
+ * interrupt; only when they switched away or minimized. The decision is made in the shell
+ * (window focus), this only supplies the content. In a browser there is no shell, so skip.
+ * The title says what happened, the body says which conversation; the answer itself never
+ * goes into a notification, so one glance tells you which one to look at.
  */
 function notifyWorkDone(session, aborted) {
   if (aborted) return; // 自己按的停止，不用再提醒
@@ -7520,7 +7441,7 @@ function notifyWorkDone(session, aborted) {
   const shell = window.__TAURI__ && window.__TAURI__.core;
   if (!shell || typeof shell.invoke !== 'function') return;
 
-  // 名字太长会把正文挤成两行以上；先保住名字，后面的句子丢了也不影响理解。
+  // A long name pushes the body past two lines; keep the name first, the rest can be lost without hurting comprehension.
   const raw = (session.state && session.state.sessionName) || '新对话';
   const name = raw.length > 24 ? raw.slice(0, 24) + '…' : raw;
 
@@ -7551,7 +7472,7 @@ function onProcessExit(message) {
 }
 
 /* ------------------------------------------------------------------ *
- * 事件流
+ * Event stream
  * ------------------------------------------------------------------ */
 
 function liveItem(session) {
@@ -7608,7 +7529,7 @@ function onEvent(key, event) {
       } else if (message.role === 'user') {
         session.raw.push(message);
 
-        // 回显那条就地换成正牌：同一个气泡，只把左边那个圈淡掉，不闪一下。
+        // Swap the echo for the real message in place: same bubble, only fade the ring, no flash.
         const echoAt = session.items.findIndex((entry) => entry.echo && entry.state === 'sending');
         if (echoAt >= 0) {
           const echo = session.items[echoAt];
@@ -7622,7 +7543,7 @@ function onEvent(key, event) {
             patchItem(echo);
             scrollToBottom(false);
           }
-          // 淡出播完就摘掉标记，之后整段重绘不再画那个圈。
+          // Drop the flag once the fade finishes, so later full redraws no longer draw the ring.
           window.setTimeout(() => { echo.echo = false; }, 260);
           break;
         }
@@ -7696,21 +7617,20 @@ function onEvent(key, event) {
         item.streaming = false;
         session.liveId = null;
       }
-      // 收尾时把最后一条助手消息重画一次：思考块的标题与工具卡状态都随流式状态变。
+      // Redraw the last assistant message once at settle: the thinking header and tool card states follow the streaming flag.
       const last = [...session.items].reverse().find((candidate) => candidate.kind === 'assistant');
       if (last && key === app.currentKey) schedule(last.id);
       if (key === app.currentKey) renderComposerState();
       notifyWorkDone(session, event.aborted === true);
       send({ type: 'refresh_stats', key });
       send({ type: 'list_conversations' });
-      // 一轮干完可能改过文件：分支胶囊上的改动数跟着更新。
+      // A turn may have changed files: refresh the change count on the branch pill.
       if (key === app.currentKey) requestGitStatus();
       break;
     }
 
     case 'queue_update':
-      // 排队由 Seven Station Core 管（queue_state），Pi 那边应当一直是空的；
-      // 真出现内容说明有别的路径往里塞了东西，照实刷新一次输入区状态。
+      // Queueing is owned by Core (queue_state); the Pi side should always be empty. Content there means something else pushed into it, so refresh the composer state as-is.
       if (key === app.currentKey) renderComposerState();
       break;
 
@@ -7725,8 +7645,8 @@ function onEvent(key, event) {
       break;
 
     case 'compaction_start':
-      // 也可能是 Pi 自己触发的自动压缩，这时没有点击过按钮。
-      // 只在压缩的那个对话里提示：别的对话弹这个只会让人以为是自己的上下文在压缩。
+      // It may also be Pi auto-compaction, in which case no button was clicked.
+      // Show it only in the conversation being compacted: popping it elsewhere makes people think their own context is being compacted.
       if (key === app.currentKey && !app.compactionToasts[key]) {
         const handle = statusToast('正在压缩上下文');
         handle.node.hidden = false;
@@ -7737,7 +7657,7 @@ function onEvent(key, event) {
     case 'compaction_end': {
       const running = app.compactionToasts[key];
       delete app.compactionToasts[key];
-      // 正看着它压缩：卡片翻成结果就行，不用再弹一张。
+      // Watching it compact: flip the card to the result, do not pop another one.
       if (running && key === app.currentKey) running.update('上下文已压缩');
       else if (key === app.currentKey) toast('上下文已压缩');
       else if (running) running.remove(); // 后台结束：卡片是藏着的那张，直接收走。
@@ -7825,7 +7745,7 @@ function onAssistantUpdate(session, key, update) {
 }
 
 /* ------------------------------------------------------------------ *
- * 扩展交互
+ * Extension interactions
  * ------------------------------------------------------------------ */
 
 function onExtensionRequest(session, request) {
@@ -7989,7 +7909,7 @@ function closeModal() {
 
 el.modal.addEventListener('click', (event) => {
   if (event.target === el.modal) {
-    // 点背景等同取消，避免工具一直挂着。
+    // Clicking the backdrop counts as cancel, so a tool never stays hanging.
     const session = current();
     const request = app.openRequest;
     if (session && request) respond(session, request.id, { cancelled: true });
@@ -7998,7 +7918,7 @@ el.modal.addEventListener('click', (event) => {
 });
 
 /* ------------------------------------------------------------------ *
- * 启动
+ * Startup
  * ------------------------------------------------------------------ */
 
 applyCustomCss('');
