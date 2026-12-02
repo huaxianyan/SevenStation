@@ -1,5 +1,16 @@
 # 进度
 
+## STATUS-134：设置页退出方向、打开设置前收抽屉（2026-12-02）
+
+两处都只有原生侧要改，装 APK 即生效：
+
+- **退出方向反了**：`AnimatedVisibility` 的 exit 用的是 `NavMotion.exit()`，那是「被覆盖页面」的行为
+  （向左退 1/4 并缩小），所以退出看着像往左滑。改成 `NavMotion.popExit()`——向右退出、缩放到 0.90，
+  与 `enter()` 的方向对称。
+- **抽屉一直开着**：点侧栏「设置」进原生页面时，页面的抽屉还开着，退出设置后又露出来。现在
+  `onOpenSettings` 在打开设置页之前先 `__SSRun('closeSidebar')`。放在原生侧而不是页面里，是因为
+  页面改动要重装 Core 才生效。
+
 ## STATUS-133：设置页接上 NavMotion 动效（2026-12-02）
 
 设置页的页面切换之前是 `when (page)` 直接替换，没有过渡。现在两处接上 `NavMotion`（参数照 PixelText

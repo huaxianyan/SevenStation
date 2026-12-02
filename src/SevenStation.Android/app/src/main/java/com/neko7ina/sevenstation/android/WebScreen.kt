@@ -163,7 +163,17 @@ fun WebScreen(
                             val bridge = NativeBridge(
                                 allowedHost = target.host,
                                 onState = { state -> Handler(Looper.getMainLooper()).post { header = state } },
-                                onOpenSettings = { Handler(Looper.getMainLooper()).post { settingsOpen = true } },
+                                onOpenSettings = {
+                                    Handler(Looper.getMainLooper()).post {
+                                        // The drawer sits over the thread; settings take the whole screen,
+                                        // so it must not stay open behind them.
+                                        webView?.evaluateJavascript(
+                                            "window.__SSRun && window.__SSRun('closeSidebar')",
+                                            null,
+                                        )
+                                        settingsOpen = true
+                                    }
+                                },
                             )
                             // Settings are native on the phone; the page adopts this before it renders.
                             bridge.appearanceProvider = { appearanceStore.value.toJson() }
@@ -259,7 +269,7 @@ fun WebScreen(
         AnimatedVisibility(
             visible = settingsOpen,
             enter = NavMotion.enter(),
-            exit = NavMotion.exit(),
+            exit = NavMotion.popExit(),
         ) {
             // The page follows the app's own theme setting, so the native screen has to as well;
             // otherwise picking "浅色" lightens the thread while settings stays dark.
