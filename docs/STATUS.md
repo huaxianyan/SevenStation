@@ -1,5 +1,27 @@
 # 进度
 
+## STATUS-137：EasyTier JNI 打通，隧道接进加载链路（2026-12-02）
+
+STATUS-135 验证了 no-tun + port_forward 的思路（本机探针），这一段把它搬进 App：
+
+- 编了 `libeasytier_ffi.so` 与 `libeasytier_android_jni.so`（EasyTier v2.6.4，只 arm64-v8a，共 24 MB），
+  一起放在 `src/SevenStation.Android/app/src/main/jniLibs/arm64-v8a/`。
+- `EasyTierTunnel` 起 no-tun 实例，`[[port_forward]] 127.0.0.1:8790 → <Core 虚拟地址>`，WebView 只需连本地端口。
+- 设置页「回家通道」写五个 `tunnel.*` 键；「测试连接」起隧道后连一次 Core。
+- `WebScreen` 直连失败时**自动试一次隧道**，成功就改从 `127.0.0.1:8790` 加载；`NativeBridge` 的信任边界
+  放宽成一组 host（配对地址 + 127.0.0.1）。离开该页时停掉实例。
+
+**唯一改的第三方源码**是 `easytier-android-jni/src/lib.rs`，给 `unsafe extern "C"` 加
+`#[link(name = "easytier_ffi")]`。不加的话编得出来，一 `loadLibrary` 就报
+`cannot locate symbol "collect_network_infos"`——Rust 的 cdylib 允许留未定义符号，而 Android 的
+linker 按 `RTLD_LOCAL` 加载，**先把 ffi 塞进 apk 再 loadLibrary 不够**，必须做成真正的 `DT_NEEDED`。
+
+构建过程固化成 `scripts/android/build-easytier-jni.ps1`，踩过的坑（NDK 镜像、protoc、libclang、
+`RUSTFLAGS` 里的 `-L` 必须是 Windows 路径）记在 `docs/research/easytier-build.md`。
+
+**未验证**：真机上隧道拉起来之后能不能真的连到 `10.77.7.77:8787`。库加载这一步已通过
+（不再崩），配置也写进手机了，但点「测试连接」那一下设备被拔掉，结果没看到。
+
 ## STATUS-136：Core 自己拉起执行代理（2026-12-02）
 
 现象：不打开 Control 时，客户端显示已连接，但发消息报「执行代理没连上」；打开 Control 后再发就正常。

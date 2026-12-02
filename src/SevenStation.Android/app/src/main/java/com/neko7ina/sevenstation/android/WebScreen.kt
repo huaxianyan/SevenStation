@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -46,6 +48,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.json.JSONObject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The Core web UI. Seven Station lives in the page; on the phone this layer only puts it
@@ -70,6 +75,13 @@ fun WebScreen(
     var appearance by remember { mutableStateOf(appearanceStore.value) }
     val tunnelStore = remember { TunnelStore(context) }
     var tunnel by remember { mutableStateOf(tunnelStore.value) }
+
+    // Failing to reach the home LAN is expected when away, so one attempt goes through the
+    // tunnel; after that the state stays put to keep error dialogs from flapping.
+    val scope = rememberCoroutineScope()
+    var tunnelTried by remember { mutableStateOf(false) }
+    var tunnelStarting by remember { mutableStateOf(false) }
+    var tunnelError by remember { mutableStateOf<String?>(null) }
 
     val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
     val lacksLocalNetwork = asksLocalNetwork &&
@@ -121,6 +133,8 @@ fun WebScreen(
                 view.destroy()
             }
             webView = null
+            // The instance holds sockets and threads; leaving the screen means leaving the tunnel.
+            EasyTierTunnel.stop()
         }
     }
 
@@ -161,7 +175,8 @@ fun WebScreen(
 
                             // The page hides its own top bar once this object exists and reports header facts through it.
                             val bridge = NativeBridge(
-                                allowedHost = target.host,
+                                // Loopback is legitimate too: the tunnel mode loads the page from it.
+                                allowedHosts = setOf(target.host, EasyTierTunnel.LocalHost),
                                 onState = { state -> Handler(Looper.getMainLooper()).post { header = state } },
                                 onOpenSettings = {
                                     Handler(Looper.getMainLooper()).post {
@@ -196,10 +211,40 @@ fun WebScreen(
                                     error: android.webkit.WebResourceError?,
                                 ) {
                                     // Only main-document failures are reported; a failing subresource does not affect the page.
-                                    if (request?.isForMainFrame == true) {
-                                        loading = false
-                                        failure = error?.description?.toString()
+                                    if (request?.isForMainFrame != true) return
+
+                                    loading = false
+                                    val message = error?.description?.toString()
+                                    val config = tunnelStore.value
+
+                                    // One attempt at the tunnel only: if it fails too, the user needs
+                                    // to see why rather than watch the screen fight itself.
+                                    if (!tunnelTried && config.usable) {
+                                        tunnelTried = true
+                                        tunnelStarting = true
+                                        loading = true
+                                        failure = null
+                                        scope.launch {
+                                            val startError = withContext(Dispatchers.IO) {
+                                                EasyTierTunnel.start(config)
+                                            }
+                                            tunnelStarting = false
+                                            if (startError == null) {
+                                                failure = null
+                                                view?.loadUrl(
+                                                    EasyTierTunnel.localUrl + "/?token=" +
+                                                        Uri.encode(target.token),
+                                                )
+                                            } else {
+                                                loading = false
+                                                tunnelError = startError
+                                                failure = message
+                                            }
+                                        }
+                                        return
                                     }
+
+                                    failure = message
                                 }
 
                                 override fun shouldOverrideUrlLoading(
@@ -246,6 +291,15 @@ fun WebScreen(
                             textAlign = TextAlign.Center,
                             modifier = Modifier.padding(top = 8.dp),
                         )
+                        tunnelError?.let { tunnelMessage ->
+                            Text(
+                                text = "回家通道也没连上：$tunnelMessage",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(top = 8.dp),
+                            )
+                        }
                         Row(modifier = Modifier.padding(top = 20.dp)) {
                             if (blocked) {
                                 Button(onClick = { permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
@@ -260,6 +314,24 @@ fun WebScreen(
                                 Text("重新配对")
                             }
                         }
+                    }
+                }
+
+                if (tunnelStarting) {
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("正在建立回家通道", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "局域网连不上，改走 EasyTier 隧道再试一次。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
                     }
                 }
             }

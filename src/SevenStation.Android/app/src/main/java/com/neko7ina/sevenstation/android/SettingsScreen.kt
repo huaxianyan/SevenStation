@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,7 +43,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -319,6 +328,10 @@ private fun FontPage(appearance: Appearance, onChange: (Appearance) -> Unit, onB
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, onBack: () -> Unit) {
+    var testing by remember { mutableStateOf(false) }
+    var outcome by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    val scope = rememberCoroutineScope()
+
     Scaffold(topBar = { PageBar("回家通道", onBack) }) { padding ->
         Column(
             modifier = Modifier
@@ -360,6 +373,40 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                             text = "填完网络名、密钥与 Core 虚拟地址后才会启用",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    // Brought up by hand for now; the automatic LAN-first switch comes later, and
+                    // this button is how we prove the tunnel works before wiring that up.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            enabled = tunnel.usable && !testing,
+                            onClick = {
+                                testing = true
+                                outcome = null
+                                scope.launch {
+                                    val message = withContext(Dispatchers.IO) { testTunnel(tunnel) }
+                                    outcome = message
+                                    testing = false
+                                }
+                            },
+                        ) {
+                            Text(if (testing) "连接中…" else "测试连接")
+                        }
+                        if (testing) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    }
+
+                    outcome?.let { (ok, text) ->
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (ok) StateConnected else MaterialTheme.colorScheme.error,
                         )
                     }
                 }
@@ -677,6 +724,45 @@ private fun TunnelField(
         },
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+/**
+ * Starts easyTier and asks Core through the forwarded port. Runs off the main thread.
+ * A 404 means the tunnel itself works but the installed Core predates /api/ping.
+ */
+private fun testTunnel(config: TunnelConfig): Pair<Boolean, String> {
+    val failure = EasyTierTunnel.start(config)
+    if (failure != null) {
+        return false to "隧道起不来：$failure"
+    }
+
+    // Peers need a moment; keep trying before calling it broken.
+    var lastError = ""
+    repeat(10) {
+        try {
+            val connection = URL(EasyTierTunnel.localUrl + "/api/ping").openConnection() as HttpURLConnection
+            connection.connectTimeout = 2000
+            connection.readTimeout = 2000
+            val code = connection.responseCode
+            val body = if (code < 400) connection.inputStream.bufferedReader().readText() else ""
+
+            if (code == HttpURLConnection.HTTP_OK) {
+                val version = Regex(""""version"\s*:\s*"([^"]*)"""").find(body)?.groupValues?.get(1)
+                return true to "隧道已连通" + (version?.let { "，Core $it" } ?: "")
+            }
+
+            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                return true to "隧道已连通（这个 Core 版本没有 /api/ping）"
+            }
+
+            lastError = "Core 返回 $code"
+        } catch (error: Throwable) {
+            lastError = error.message ?: error.javaClass.simpleName
+        }
+        Thread.sleep(1000)
+    }
+
+    return false to "隧道起来了但连不到 Core：$lastError"
 }
 
 private fun Appearance.fontOf(region: String): String = when (region) {

@@ -37,7 +37,7 @@ data class HeaderState(
  * state: the WebView can navigate, and anything else loading in it must not drive native UI.
  */
 class NativeBridge(
-    private val allowedHost: String,
+    private val allowedHosts: Set<String>,
     private val onState: (HeaderState) -> Unit,
     private val onOpenSettings: () -> Unit,
 ) {
@@ -61,14 +61,14 @@ class NativeBridge(
 
     @JavascriptInterface
     fun syncState(payload: String) {
-        if (pageHost != allowedHost) return
+        if (pageHost !in allowedHosts) return
         val state = parse(payload) ?: return
         onState(state)
     }
 
     @JavascriptInterface
     fun openSettings() {
-        if (pageHost != allowedHost) return
+        if (pageHost !in allowedHosts) return
         onOpenSettings()
     }
 
