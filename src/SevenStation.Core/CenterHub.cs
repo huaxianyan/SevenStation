@@ -11,9 +11,11 @@ using SevenStation.Shared;
 namespace SevenStation.Core;
 
 /// <summary>
-/// 对话 Seven Station Core。对话是 SevenStation.Core 自己的概念：存在本地数据库里，客户端只跟这里打交道。
-/// 每个对话在需要时对应一个 <c>pi --mode rpc</c> 子进程，Pi 的会话文件只是一条内部绑定，
-/// 用来续聊，不暴露给客户端。每轮结束把消息取回来存进数据库，之后看历史不再经过 Pi。
+/// Conversations. A conversation is a Seven Station Core concept: it lives in the local
+/// database and the client only talks to it. Each one maps to a <c>pi --mode rpc</c>
+/// subprocess when needed; the Pi session file is just an internal binding used to
+/// resume, never exposed to clients. Messages are pulled back and stored after each
+/// turn, so history never goes through Pi again.
 /// </summary>
 public sealed class CenterHub
 {
@@ -23,33 +25,33 @@ public sealed class CenterHub
         public required PiSession Session { get; init; }
         public bool Streaming { get; set; }
 
-        /// <summary>这个子进程起的时候，Pi 是哪个版本。升级只改旁边那个指针，进程里还是老代码。</summary>
+        /// <summary>Pi version at the time this subprocess started. Upgrading only moves the pointer; the running process still has the old code.</summary>
         public string PiVersion { get; set; } = string.Empty;
 
-        /// <summary>模型与思考等级已经推给这个子进程了。新起的子进程默认用它自己的配置，不推就对不上。</summary>
+        /// <summary>Model and thinking level already pushed to this subprocess. A new subprocess uses its own config, so skipping the push makes the two disagree.</summary>
         public bool SettingsApplied { get; set; }
 
-        /// <summary>最后一次收到 Pi 事件的时刻。Pi 卡在工具里时它一直不走，界面只能看秒数。</summary>
+        /// <summary>When a Pi event last arrived. While Pi is stuck in a tool it never moves, so the UI can only show elapsed seconds.</summary>
         public DateTimeOffset LastEventAt { get; set; } = DateTimeOffset.UtcNow;
 
-        /// <summary>上一次为「没动静」记日志的时刻，免得每分钟刷一行。</summary>
+        /// <summary>Last time the "no events" log line was written, so it does not repeat every minute.</summary>
         public DateTimeOffset QuietLoggedAt { get; set; } = DateTimeOffset.MinValue;
 
-        /// <summary>上一次问 Pi 要用量的时刻。一轮进行中不能每条消息都问一遍。</summary>
+        /// <summary>Last time usage was asked for. Asking on every message during a turn is wasteful.</summary>
         public DateTimeOffset StatsAskedAt { get; set; } = DateTimeOffset.MinValue;
 
         /// <summary>
-        /// 工作中追加的输入。存在这里而不是直接推给 Pi：
-        /// Pi 的队列只有 clear_queue（整队清空），单条改不了也删不掉。
+        /// Input added while working. Held here instead of being handed to Pi: Pi queue only has
+        /// clear_queue (drop everything), and single entries cannot be edited or removed.
         /// </summary>
         public List<QueuedPrompt> Queue { get; } = new();
 
-        /// <summary>本轮已经写进库的消息指纹，同一条只落一次。</summary>
+        /// <summary>Fingerprints of messages already written for this turn, so the same one is stored once.</summary>
         public HashSet<string> Persisted { get; } = new();
 
         /// <summary>
-        /// 用户按过停止。这时候别再偷偷把排队的话塞回去——他只想要现在停下来，
-        /// 不是「停完接着干下一件」。到 agent_settled 时清掉。
+        /// The user pressed stop. Do not quietly deliver queued input afterwards: they wanted it
+        /// to stop now, not "stop then do the next thing". Cleared on agent_settled.
         /// </summary>
         public bool StopRequested { get; set; }
     }
@@ -65,13 +67,11 @@ public sealed class CenterHub
     private readonly Dictionary<string, Live> _live = new();
     private int _queueSeq;
 
-    /// <summary>演示开关用：记录第几次发送，单数失败、双数放行。</summary>
+    /// <summary>Demo switch: counts sends, odd ones fail and even ones go through.</summary>
     private int _demoAttempts;
 
-    /// <summary>每分钟看一眼在跑的会话多久没动静了。</summary>
     private Timer? _quietTimer;
 
-    /// <summary>模型缓存的保鲜期：超过就从 Pi 重新取一次。</summary>
     private const long ModelsTtlMs = 24 * 60 * 60 * 1000;
     private readonly Dictionary<string, TerminalSession> _terminals = new();
     private readonly object _terminalGate = new();
@@ -93,7 +93,6 @@ public sealed class CenterHub
         }, null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
-    /// <summary>Seven Station Core 对外报的地址，界面拿去给人看，方便照着连别的设备。</summary>
     public string ListenUrl { get; }
 
     public void Join(CenterConnection connection)
@@ -116,8 +115,9 @@ public sealed class CenterHub
             ["workspaces"] = new JsonArray(RecentWorkspaces().Select(entry => (JsonNode?)JsonValue.Create(entry)).ToArray()),
         });
 
-        // 更新状态可能已经查过了，新连上的客户端不用干等下一轮；
-        // 还没查过就现在查一次，别让人对着空白等 20 秒。
+        // The update status may already be known; a client that just connected should not wait
+        // for the next round. If it has never been checked, check now instead of showing a blank
+        // for 20 seconds.
         var known = _updates.Current();
         if (known["checkedAt"] is not null)
         {
@@ -356,8 +356,9 @@ public sealed class CenterHub
         _store.Get(id) ?? throw new InvalidOperationException("这个对话已经不在了。");
 
     /// <summary>
-    /// magpie 那边给的是一整条命令（`Set-Location -LiteralPath '...'; pi --session &lt;id&gt;`），
-    /// 这里把它翻译成一段具体的会话，界面先给用户看一眼再决定恢复。
+    /// magpie hands over one command line (`Set-Location -LiteralPath '...'; pi --session
+    /// &lt;id&gt;`). Turn it into a concrete conversation and let the UI show it before the
+    /// user decides to restore.
     /// </summary>
     private void ResolveResumeCommand(string command, CenterConnection sender)
     {
@@ -386,9 +387,6 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>
-    /// 恢复会话页：Pi 那边还有哪些会话、哪些已经收进对话库了。
-    /// </summary>
     private void SendRestoreCandidates(CenterConnection sender)
     {
         var imported = _store.List()
@@ -421,8 +419,9 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 把一段 Pi 会话收进对话库：对话绑定到那个会话文件，消息按原样搬进来。
-    /// 之后续聊还是原来那个 Pi 会话，这里不复制出第二个。
+    /// Adopt a Pi session into the conversation store: the conversation binds to that session
+    /// file and the messages are copied over as they are. Later turns keep using the same Pi
+    /// session; no second one is created.
     /// </summary>
     private void RestoreSession(JsonObject message, CenterConnection sender)
     {
@@ -454,7 +453,7 @@ public sealed class CenterHub
 
         var conversation = _store.Create(cwd, candidate.Title, candidate.Path, candidate.StartedAt);
 
-        // 读大文件要一两秒，按字节回报，界面才不会一直只有转圈。
+        // Reading a large file takes a second or two; report by bytes so the UI does not just spin.
         var lastReport = 0L;
         var messages = PiSessionLibrary.ReadMessages(candidate.Path, (read, total, count) =>
         {
@@ -499,8 +498,9 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 侧栏的「工作中」跟着跑：开始和结束都要告诉所有连着的客户端，
-    /// 以前只在 list/new/rename/delete 时推，转圈就时有时无。
+    /// The sidebar "working" marker follows this: both start and end are broadcast to every
+    /// connected client. It used to be pushed only on list/new/rename/delete, so the spinner
+    /// came and went at random.
     /// </summary>
     private void BroadcastConversations()
     {
@@ -516,19 +516,19 @@ public sealed class CenterHub
         }
     }
 
-    /// <summary>改「工作中」状态并顺手刷新侧栏，状态没变就不打扰别人。</summary>
     private void SetStreaming(Live live, bool value)
     {
         if (live.Streaming == value) return;
         live.Streaming = value;
-        // 状态错乱时（侧栏说没在跑、对话里还在转）只有这条日志能对上时间线。
+        // When state gets inconsistent (sidebar says idle, conversation still spinning) this log line is the only way to line up the timeline.
         Log.Write($"对话 {live.Conversation.Id} {(value ? "开始工作" : "这次工作结束")}");
         BroadcastConversations();
     }
 
     /// <summary>
-    /// 打开一个路径：目录开文件夹，文件用关联程序打开。界面里出现的绝对路径点一下就能过去，省掉复制粘贴。
-    /// 只认本机存在且是绝对路径的，别的一律不动手。
+    /// Open a path: a directory opens the folder, a file opens with its associated program.
+    /// Absolute paths shown in the UI are clickable, so there is no copy-paste. Only absolute
+    /// paths that exist on this machine are touched; anything else is ignored.
     /// </summary>
     private void RevealPath(CenterConnection sender, JsonObject message)
     {
@@ -548,7 +548,6 @@ public sealed class CenterHub
         try
         {
             var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-            // 目录开文件夹，文件交给默认程序（explorer 自己认关联）。
             start.ArgumentList.Add(path);
             Process.Start(start);
         }
@@ -578,7 +577,6 @@ public sealed class CenterHub
                 ["updatedAt"] = conversation.UpdatedAt,
                 ["messageCount"] = conversation.MessageCount,
                 ["working"] = working,
-                // 跑完的对话是「完成」，空对话才是「没开始」，界面上用不同颜色区分。
                 ["status"] = working ? "working" : conversation.MessageCount > 0 ? "ready" : "empty",
             });
         }
@@ -591,7 +589,6 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>打开会话时先给这么多条，剩下的往上翻再要。</summary>
     private const int MessagePageSize = 120;
 
     private void SendState(string id, CenterConnection sender)
@@ -605,8 +602,10 @@ public sealed class CenterHub
 
         var (messages, total) = _store.MessageWindow(id, MessagePageSize);
 
-        // 没有在跑的回合时，把尾巴上没结果的步骤标成中断：进程被杀、客户端关掉都会留下这种尾巴，
-        // 界面按「有结果才算完成」渲染，不标就永远转「运行中」，重启也治不好（状态在库里）。
+        // With no turn running, mark trailing steps without a result as interrupted: a killed
+        // process or a closed client leaves such a tail. The UI renders "finished" only when a
+        // result exists, so without this it spins forever, even across restarts (state is in the
+        // database).
         if (live is null || !live.Streaming)
         {
             MarkInterruptedSteps(messages);
@@ -626,7 +625,6 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>把没有 toolResult 的 toolCall 标成中断。只在没在跑的回合上调用。</summary>
     private static void MarkInterruptedSteps(JsonArray messages)
     {
         var answered = new HashSet<string>(StringComparer.Ordinal);
@@ -652,7 +650,6 @@ public sealed class CenterHub
         }
     }
 
-    /// <summary>往前翻一页：<c>loaded</c> 是界面上已有的条数，返回它前面那一段。</summary>
     private void SendOlderMessages(string id, JsonNode message, CenterConnection sender)
     {
         var loaded = Math.Max(0, message["loaded"]?.GetValue<int>() ?? 0);
@@ -666,7 +663,7 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>对话的标题、模型、思考等级变了：只回这几项，绝不重发消息，免得覆盖界面上的内容。</summary>
+    /// <summary>Title, model or thinking level changed: send only those fields, never the messages, so the UI copy is not overwritten.</summary>
     private static JsonObject Settings(Conversation conversation)
     {
         var payload = new JsonObject
@@ -689,9 +686,6 @@ public sealed class CenterHub
         return payload;
     }
 
-    /// <summary>
-    /// 记住用过的工作区，新建对话时直接挑，不用每次都手打路径。
-    /// </summary>
     private void RememberWorkspace(string cwd)
     {
         if (string.IsNullOrWhiteSpace(cwd))
@@ -726,8 +720,6 @@ public sealed class CenterHub
             .ToList();
     }
 
-    /// <summary>Seven Station Core 这台机器上的 Pi 装好了没有，界面在设置里给个准话。</summary>
-    /// <summary>把注册表里的 Agent 名片转成协议里的形状。</summary>
     private static JsonArray AgentPayload()
     {
         var agents = new JsonArray();
@@ -768,9 +760,6 @@ public sealed class CenterHub
         return agents;
     }
 
-    /// <summary>
-    /// 选工作区时在里面翻目录用：只给盘符和子目录名，不读文件内容。
-    /// </summary>
     private static void BrowseDirectory(string path, CenterConnection sender)
     {
         var drives = new JsonArray();
@@ -795,7 +784,7 @@ public sealed class CenterHub
             }
             catch (Exception)
             {
-                // 光驱、没插的移动盘读卷标会抛，跳过就好。
+                // Reading the volume label of an optical drive or an unplugged removable disk throws; skip it.
             }
         }
 
@@ -869,16 +858,13 @@ public sealed class CenterHub
             }
             catch (Exception)
             {
-                // 权限不足的目录单独跳过，不影响整层。
+                // A directory without permission is skipped on its own; the rest of the level still lists.
             }
         }
 
         return items;
     }
 
-    /// <summary>
-    /// 技能页的清单：直接读磁盘上的 SKILL.md，不经过 Pi，没有对话也能看。
-    /// </summary>
     private static void SendSkills(string cwd, CenterConnection sender)
     {
         var items = new JsonArray();
@@ -1002,7 +988,7 @@ public sealed class CenterHub
                     continue;
                 }
 
-                // 描述可能是 > 或 | 折起来的块，往下把缩进行都收过来。
+                // The description may be a folded block (>, |); collect the indented lines below it.
                 if (value is ">" or ">-" or "|" or "|-")
                 {
                     var parts = new List<string>();
@@ -1035,7 +1021,7 @@ public sealed class CenterHub
         }
         catch (Exception)
         {
-            // 读不通就当没有描述，别让一页清单挂掉。
+            // An unreadable file simply has no description; one bad file must not take down the whole listing.
         }
 
         return (name, description, commandOnly);
@@ -1053,8 +1039,8 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 启动后 20 秒查一次有没有新版，之后每 6 小时一次。查不到就什么也不说——
-    /// 网络不通不该在界面上留个红点。
+    /// Check for updates 20s after start, then every 6 hours. Say nothing when the check
+    /// fails: a dead network should not leave a red dot in the UI.
     /// </summary>
     public void StartUpdateLoop()
     {
@@ -1078,9 +1064,10 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 升级：Pi 自己先升，再升扩展。一次只跑一个。
-    /// 有对话正在跑时要用户点头（<paramref name="stopRunning"/>），点头了就先把它们停下：
-    /// 升级会把更老的版本目录删掉，正在用的进程还指着那边。
+    /// Upgrade: Pi first, then its extensions. One at a time. When conversations are running
+    /// the user has to confirm (<paramref name="stopRunning"/>); on confirm they are stopped
+    /// first, because the upgrade deletes older version directories that live processes
+    /// still point at.
     /// </summary>
     private async Task UpgradePiAsync(bool stopRunning)
     {
@@ -1095,7 +1082,7 @@ public sealed class CenterHub
         {
             if (!stopRunning)
             {
-                // 界面那边先问过用户了；这里只是兜底，别让人以为「点了没反应」。
+                // The UI already asked the user; this is only a safety net so a click never looks ignored.
                 Broadcast(JobFailed("现在有对话正在跑。要马上升级就先停下它们，或者等这一轮结束。"));
                 return;
             }
@@ -1109,7 +1096,7 @@ public sealed class CenterHub
             await StopAllForUpgradeAsync(running).ConfigureAwait(false);
         }
 
-        // 还没查过就现查一次：点得比第一轮检查还早的时候，不能让「没有要升级的东西」糊弄过去。
+        // If it was never checked, check now: clicking before the first round must not be answered with "nothing to upgrade".
         var before = _updates.Current();
         if (before["checkedAt"] is null)
         {
@@ -1153,7 +1140,7 @@ public sealed class CenterHub
             }
         }
 
-        // 先把结果说出来：界面上的卡片立刻翻面，不用等重新查一遍的网络往返。
+        // Report the result first so the card flips immediately, without waiting for a re-check round trip.
         var installed = to.Length > 0 ? to : from;
         Broadcast(new JsonObject
         {
@@ -1166,7 +1153,7 @@ public sealed class CenterHub
                     : $"{stale} 个扩展已更新",
         });
 
-        // 然后重新查一遍，让版本号和提示条跟上（也顺手确认真的换了）。
+        // Then re-check so versions and the banner catch up (and confirm the upgrade really happened).
         Broadcast(WithModels(await _updates.CheckAsync(force: true).ConfigureAwait(false)));
     }
 
@@ -1186,7 +1173,7 @@ public sealed class CenterHub
         ["text"] = text,
     };
 
-    /// <summary>更新消息顺带把模型清单的状态带上：设置页「运行时」那张卡片要显示它。</summary>
+    /// <summary>The update message also carries the model list status: the settings "runtime" card shows it.</summary>
     private JsonObject WithModels(JsonObject snapshot)
     {
         var copy = snapshot.DeepClone().AsObject();
@@ -1209,8 +1196,8 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 扩展页：Pi 配置里声明的扩展包（装没装、什么版本），加上当前工作区里
-    /// Pi 报过的扩展命令。
+    /// Extensions page: packages declared in the Pi config (installed or not, which version),
+    /// plus the extension commands Pi reported for the current workspace.
     /// </summary>
     private async Task SendExtensionsAsync(string cwd, CenterConnection sender)
     {
@@ -1256,8 +1243,9 @@ public sealed class CenterHub
             });
         }
 
-        // 扩展命令只认缓存：不去为了列个清单悄悄起一个 Pi 会话。
-        // 用户打开对话、在输入框里打过 / 之后，Seven Station Core 这边就有了这个工作区的缓存。
+        // Extension commands come from cache only: do not quietly start a Pi session just to list
+        // them. Once a conversation is opened and / is typed in the composer, Core has the cache
+        // for that workspace.
         var commands = new JsonArray();
         if (!string.IsNullOrWhiteSpace(cwd) &&
             ParseNode(_store.GetSetting("commands:" + cwd.ToLowerInvariant())) is JsonArray cached)
@@ -1337,14 +1325,13 @@ public sealed class CenterHub
         }
         catch (Exception)
         {
-            // 版本读不出来不影响列表。
         }
 
         return string.Empty;
     }
 
     /// <summary>
-    /// 自定义样式存在 Seven Station Core，换设备打开也是同一套；改完推给所有在线客户端，立刻生效。
+    /// Custom styles live in Core, so another device sees the same set; changes are pushed to every connected client and apply at once.
     /// </summary>
     private void SetCustomCss(string css)
     {
@@ -1356,7 +1343,6 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>Seven Station Core 日志的尾巴。手机上出了问题先看这一屏，不用回电脑翻文件。</summary>
     private static void ReadLog(int lines, CenterConnection sender)
     {
         var tail = Math.Clamp(lines, 20, 500);
@@ -1383,7 +1369,6 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>按标题和正文搜对话。</summary>
     private void SearchConversations(string query, CenterConnection sender)
     {
         var hits = _store.Search(query);
@@ -1410,7 +1395,7 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>新建对话前先看看这个目录在不在，别等建完才发现写不进会话。</summary>
+    /// <summary>Check the directory exists before creating a conversation, so a broken workspace does not surface only after the session is created.</summary>
     private static void CheckPath(string path, CenterConnection sender)
     {
         var cleaned = path.Trim().Trim('"');
@@ -1457,7 +1442,7 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>工作区文件浏览：只读，只允许在工作区里走。</summary>
+    /// <summary>Workspace file browsing: read-only, and paths may not leave the workspace.</summary>
     private void ListDirectory(string id, JsonObject message, CenterConnection sender)
     {
         const int limit = 500;
@@ -1516,7 +1501,7 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>读一个文本文件给界面看。二进制与超大文件不猜，直接说明原因。</summary>
+    /// <summary>Read a text file for the UI. Binary and oversized files are refused with a reason instead of guessed at.</summary>
     private void ReadFile(string id, JsonObject message, CenterConnection sender)
     {
         const long maxBytes = 512 * 1024;
@@ -1571,7 +1556,7 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>把相对路径收进工作区。越界（..、绝对路径跑到外面）就返回 null。</summary>
+    /// <summary>Resolve a relative path inside the workspace. Escapes (.., absolute paths pointing outside) return null.</summary>
     private static string? ResolveInWorkspace(string cwd, string relative)
     {
         try
@@ -1619,7 +1604,6 @@ public sealed class CenterHub
         }
     }
 
-    /// <summary>Pi 里能用的 / 命令：扩展命令、提示词模板、技能。跟工作区有关，按目录缓存。</summary>
     private async Task SendCommandsAsync(string id, CenterConnection sender)
     {
         var conversation = RequireConversation(id);
@@ -1652,8 +1636,8 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 输入框里打 @ 时的路径补全。这活不经过 Pi：Seven Station Core 自己扫工作区，
-    /// 会话在哪台机器上，补的就是哪台机器上的文件。
+    /// Path completion for @ in the composer. Does not go through Pi: Core scans the
+    /// workspace itself, so completion reflects the machine the conversation runs on.
     /// </summary>
     private void CompleteFiles(string id, JsonObject message, CenterConnection sender)
     {
@@ -1669,7 +1653,7 @@ public sealed class CenterHub
         var root = Path.GetFullPath(conversation.Cwd);
         var baseDir = Path.GetFullPath(Path.Combine(root, dirPart.TrimEnd('/')));
 
-        // 只允许在工作区里面找。
+        // Only paths inside the workspace are offered.
         var rootWithSep = root.EndsWith(Path.DirectorySeparatorChar)
             ? root
             : root + Path.DirectorySeparatorChar;
@@ -1723,8 +1707,8 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>只发用量，不碰线程内容：收尾后界面会来问一次，不能拿库里的旧副本覆盖流式结果。</summary>
-    /// <summary>工作区的 git 快照。只读：界面拿它画分支胶囊，这里不写仓库。</summary>
+    /// <summary>Send usage only, never thread content: the UI asks once after settling, and a stale copy from the database must not overwrite the streamed result.</summary>
+    /// <summary>Git snapshot of the workspace. Read-only: the UI draws the branch pill from it, this never writes the repository.</summary>
     private async Task SendGitStatusAsync(string id, CenterConnection sender)
     {
         var conversation = RequireConversation(id);
@@ -1749,8 +1733,9 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 对话没选过模型时补上 Pi 自己的默认（settings.json 的 defaultProvider + defaultModel）。
-    /// 不补的话界面会兜到模型列表第一条，显示成根本不是当前在跑的那个模型。
+    /// Fill in Pi own default (settings.json defaultProvider + defaultModel) when the
+    /// conversation never picked a model. Otherwise the UI falls back to the first entry of
+    /// the model list and shows a model that is not the one running.
     /// </summary>
     private JsonObject StateWithModel(Conversation conversation, Live? live)
     {
@@ -1763,7 +1748,6 @@ public sealed class CenterHub
         return state;
     }
 
-    /// <summary>Pi 配置文件里的默认模型，补全字段时优先用缓存下来的模型列表。</summary>
     private JsonObject? PiDefaultModel()
     {
         var agent = CoreSettings.Current.Agent(AgentRegistry.PiId);
@@ -1882,7 +1866,6 @@ public sealed class CenterHub
         Log.Write($"删除对话 {id}（Pi 那边的会话文件保留在原处）");
     }
 
-    /// <summary>拿到这个对话对应的活子进程，没有就按绑定续上。</summary>
     private Live EnsureLive(Conversation conversation)
     {
         lock (_gate)
@@ -1902,7 +1885,7 @@ public sealed class CenterHub
         var resume = conversation.PiSessionFile;
         if (!string.IsNullOrEmpty(resume) && !File.Exists(resume))
         {
-            // Pi 那边的记录被清掉了：历史还在 SevenStation.Core，只是接不上原来那段上下文。
+            // The Pi-side record is gone: history is still in Core, it just cannot resume that context.
             Log.Write($"对话 {conversation.Id} 的 Pi 会话文件已不存在，改开新会话：{resume}");
             resume = null;
         }
@@ -1923,7 +1906,7 @@ public sealed class CenterHub
             if (name == "agent_start")
             {
                 SetStreaming(live, true);
-                // 新一轮从零开始记，判重集合不用一直长。
+                // A new turn starts with an empty set, so the dedup set does not grow forever.
                 lock (live.Persisted)
                 {
                     live.Persisted.Clear();
@@ -1931,31 +1914,33 @@ public sealed class CenterHub
             }
             else if (name == "turn_end")
             {
-                // 一个回合（模型这一轮回答 + 它的工具调用）结束了。排队的话就在这儿交给 Pi：
-                // 带 streamingBehavior: "steer"，Pi 会在下一次调模型前采用它。
-                // 等 agent_settled 才送的话，一整轮跑多久就要等多久，那不叫追加。
+                // One turn (this model answer plus its tool calls) ended. Queued input is handed to Pi
+                // here, with streamingBehavior: "steer", which Pi adopts before the next model call.
+                // Waiting for agent_settled would delay it by however long the whole turn takes, which
+                // defeats the point of "append".
                 if (live.Streaming && !live.StopRequested) _ = DeliverQueuedAsync(live, steering: true);
             }
             else if (name == "agent_end")
             {
-                // 这里**不**放掉「忙」。agent_end 只结束一次底层 run，重试、溢出恢复、压缩、
-                // steering、follow-up 都可能接着来（Pi 的 rpc 文档明写），中间这一段侧栏会误报「没在跑」，
-                // 而实际上下一段还在干活。判「Pi 不会自己继续了」只看 agent_settled。
+                // Deliberately does NOT clear "busy". agent_end only ends one underlying run; retries,
+                // overflow recovery, compaction, steering and follow-ups may follow (Pi rpc docs say so).
+                // Clearing here makes the sidebar report "idle" while work continues. Only agent_settled
+                // means Pi will not continue on its own.
             }
             else if (name == "agent_settled")
             {
                 SetStreaming(live, false);
                 _ = PersistTurnAsync(live);
 
-                // 用户按下停止时不替他继续干活：排队的留在面板里，由他自己决定发还是删。
+                // Do not resume work for a user who pressed stop: queued input stays in the panel, they decide whether to send or drop it.
                 var aborted = record["aborted"]?.GetValue<bool>() == true;
                 live.StopRequested = false;
                 if (!aborted) _ = DeliverQueuedAsync(live);
             }
             else if (name == "message_end")
             {
-                // 用户的话和模型每段输出一产生就落库：这一轮还没结束，
-                // 中途切到别的对话再切回来，看到的不是空白。
+                // User messages and every model output are persisted as they arrive: if the user
+                // switches conversations mid-turn and comes back, the thread is not blank.
                 AppendLiveMessage(live, record["message"] as JsonObject);
                 AskLiveStats(live);
             }
@@ -1985,8 +1970,9 @@ public sealed class CenterHub
 
             Log.Write($"对话 {conversation.Id} 子进程退出 code={code} stderr={stderr.Replace(Environment.NewLine, " | ")}");
 
-            // 我们自己关的（刷新模型清单时重起、服务收尾）不是故障：Pi 正常退出 code=0，
-            // 广播出去前端会弹「Pi 运行时退出了」，那是误报。只记日志。
+            // Processes we closed ourselves (restart for a model-list refresh, service shutdown) are
+            // not failures: Pi exits normally with code=0, and broadcasting that makes the UI claim
+            // "Pi runtime exited", which is a false alarm. Log only.
             if (session.ClosedByUs)
             {
                 return;
@@ -2006,14 +1992,13 @@ public sealed class CenterHub
             _live[conversation.Id] = live;
         }
 
-        // 子进程一起来就把默认模型与思考等级记下来，之后打开这个对话不用再问 Pi。
+        // Record the default model and thinking level as soon as the subprocess starts, so opening this conversation later needs no extra query.
         _ = CaptureSettingsAsync(live);
         Broadcast(new JsonObject { ["type"] = "conversation_saved", ["key"] = conversation.Id });
 
         return live;
     }
 
-    /// <summary>把一条消息追加进库，同一轮里重复的事件不重复写。</summary>
     private void AppendLiveMessage(Live live, JsonObject? message)
     {
         if (message is null)
@@ -2027,7 +2012,7 @@ public sealed class CenterHub
             return;
         }
 
-        // 工具结果按调用号判重，其它按时间点；拿不到标识就照写，宁可多一条也不漏。
+        // Tool results dedup by call id, everything else by timestamp; with no id available write it anyway, an extra row beats a missing one.
         var identity = role == "toolResult"
             ? message["toolCallId"]?.GetValue<string>()
             : message["timestamp"]?.ToJsonString();
@@ -2046,14 +2031,14 @@ public sealed class CenterHub
         }
         catch (Exception ex)
         {
-            // 落不下来只是这段历史少一截，不能让正在跑的这一轮跟着挂。
+            // A failed write only shortens history; it must not take down the turn that is running.
             Log.Write($"对话 {live.Conversation.Id} 追加消息失败", ex);
         }
     }
 
     /// <summary>
-    /// 工具结果事件转成 Pi 的消息形状，跟历史里存的那条一致，
-    /// 这样中途切回来、完成后再看，走的是同一套渲染。
+    /// Convert a tool-result event into the Pi message shape, matching the stored one, so
+    /// switching back mid-turn and reading later render through the same path.
     /// </summary>
     private static JsonObject? ToolResultMessage(JsonObject record)
     {
@@ -2078,9 +2063,10 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 一轮还在跑的时候，用量（tokens / 上下文占比）也要跟着动。
-    /// 每段输出、每次工具调用之后问 Pi 要一次；3 秒节流，问不动就悄悄放过。
-    /// 落库还是等一轮结束（PersistTurnAsync），这里只推给界面看。
+    /// While a turn runs, usage (tokens / context share) has to move too. Ask Pi once after
+    /// each output segment and each tool call, throttled to 3s, and skip quietly when it does
+    /// not answer. Persisting still waits for the end of the turn (PersistTurnAsync); this
+    /// only pushes to the UI.
     /// </summary>
     private void AskLiveStats(Live live)
     {
@@ -2107,12 +2093,11 @@ public sealed class CenterHub
         }
         catch (Exception error)
         {
-            // 长命令期间 Pi 没空回话是常事：退避 30 秒再试，别每节流一次就记一行日志。
+            // Pi being busy during a long command is normal: back off 30s instead of logging a line on every throttle tick.
             live.StatsAskedAt = DateTimeOffset.UtcNow.AddSeconds(30);
             Log.Write($"对话 {live.Conversation.Id} 刷新用量失败：{error.Message}");
         }
     }
-    /// <summary>一轮结束后把 Pi 那边的消息取回来，存成 SevenStation.Core 自己的副本。</summary>
     private async Task PersistTurnAsync(Live live)
     {
         try
@@ -2131,7 +2116,7 @@ public sealed class CenterHub
             var statsData = Data(stats);
             _store.SaveTurn(live.Conversation.Id, stored, statsData, Data(state), title);
 
-            // 存完立刻把最新用量推回去，别让界面等下一次刷新。
+            // Push the latest usage right after persisting, so the UI does not wait for the next refresh.
             Broadcast(new JsonObject
             {
                 ["type"] = "stats",
@@ -2146,7 +2131,7 @@ public sealed class CenterHub
         }
         catch (Exception ex)
         {
-            // 存不下来只是历史少一段，不能让对话本身挂掉。
+            // A failed write only loses a slice of history; the conversation itself must not die.
             Log.Write($"对话 {live.Conversation.Id} 保存失败", ex);
         }
     }
@@ -2188,14 +2173,17 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 升级之后，老对话的子进程还指着旧版本目录：Pi 的升级只改 <c>current-version</c> 这个指针，
-    /// 已经起来的进程里还是老代码。发话前对一眼，不一致就重起一个——Pi 那边 resume 的是同一个
-    /// 会话文件，历史不丢；而且只在空闲时走这条路，不会把一轮半路掐断。
+    /// After an upgrade the subprocess of an old conversation still points at the previous
+    /// version directory: Pi upgrade only moves the <c>current-version</c> pointer, running
+    /// processes keep the old code. Compare before prompting and restart on mismatch; Pi
+    /// resumes the same session file, so history is safe. Only done while idle, never in the
+    /// middle of a turn.
     /// </summary>
     /// <summary>
-    /// 把所有空闲对话的 Pi 子进程关掉（不重起，下次用到时 EnsureLive 会起新的）。
-    /// 用于「模型清单可能变了」的时刻：Pi 不重读 models.json，老进程永远回旧清单。
-    /// 正在工作的对话跳过；<paramref name="exceptId"/> 之后的调用方自己重起。
+    /// Close the Pi subprocess of every idle conversation (no restart; EnsureLive starts a
+    /// fresh one on next use). Used when the model list may have changed: Pi never re-reads
+    /// models.json, so an old process keeps returning the old list. Working conversations are
+    /// skipped; callers after <paramref name="exceptId"/> restart on their own.
     /// </summary>
     private async Task RestartIdleSessionsAsync(string exceptId)
     {
@@ -2249,7 +2237,6 @@ public sealed class CenterHub
         }
         catch
         {
-            // 已经退了。
         }
 
         return EnsureLive(live.Conversation);
@@ -2262,8 +2249,9 @@ public sealed class CenterHub
         if (!live.Streaming) live = await RollForwardPiVersionAsync(live);
         await ApplyStoredSettingsAsync(live);
 
-        // 工作中说的话不再直接丢给 Pi：那边只能整队清空，单条改不了。
-        // 先存在 Core 里，等 agent_settled 时再依次送出去。
+        // Input typed while working is no longer handed straight to Pi: its queue can only be
+        // cleared wholesale, and single entries cannot be edited. Core holds it and delivers it
+        // in order at agent_settled.
         if (live.Streaming)
         {
             EnqueuePrompt(live, message);
@@ -2281,9 +2269,10 @@ public sealed class CenterHub
             command["images"] = images.DeepClone();
         }
 
-        // 演示用：起实例时带上 SEVENSTATION_DEBUG_FAIL_PROMPT=1，每句话都当场失败，
-        // 方便看「没发出去」那个红圈长什么样。正式运行时不必设置。
-        // 单数失败、双数成功：先看到红圈，点「重新发送」就能看到它转起来并送达。
+        // Demo switch: start with SEVENSTATION_DEBUG_FAIL_PROMPT=1 and every prompt fails
+        // immediately, which makes the "not sent" red ring easy to inspect. Not needed in normal
+        // use. Odd attempts fail and even ones succeed, so the red ring appears first and
+        // "resend" shows it spin and deliver.
         if (Environment.GetEnvironmentVariable("SEVENSTATION_DEBUG_FAIL_PROMPT") == "1"
             && Interlocked.Increment(ref _demoAttempts) % 2 == 1)
         {
@@ -2296,7 +2285,7 @@ public sealed class CenterHub
             return;
         }
 
-        // 第一次说话就用这句话当标题，省一次模型调用。
+        // The first message doubles as the title, saving a model call.
         if (string.IsNullOrEmpty(conversation.Title))
         {
             var text = command["message"]?.GetValue<string>() ?? string.Empty;
@@ -2304,14 +2293,14 @@ public sealed class CenterHub
             if (firstLine.Length > 0)
             {
                 _store.Rename(id, firstLine.Length > 40 ? firstLine[..40] + "…" : firstLine);
-                // 标题是服务端定的，推回去让开着的界面立刻改名，不用等重开。
+                // The title is decided server-side; pushing it back renames the open UI at once instead of on reopen.
                 Broadcast(Settings(RequireConversation(id)));
                 Broadcast(new JsonObject { ["type"] = "conversation_saved", ["key"] = id });
             }
         }
 
-        // 从这里开始算「正在干活」：Pi 的 agent_start 不一定每次都到，
-        // 用自己发出去的这条 prompt 来判断，排队才不会漏。
+        // "Working" starts here: Pi does not always emit agent_start, so the prompt we sent is
+        // the signal, which keeps queueing from missing a turn.
         SetStreaming(live, true);
         var response = await live.Session.SendAsync(command, TimeSpan.FromSeconds(60));
         sender.Send(new JsonObject
@@ -2322,7 +2311,6 @@ public sealed class CenterHub
         });
     }
 
-    /// <summary>取已经在跑的会话；没跑就等于没东西可排，直接忽略。</summary>
     private Live? LiveFor(string id)
     {
         lock (_gate)
@@ -2391,7 +2379,7 @@ public sealed class CenterHub
         BroadcastQueue(live);
     }
 
-    /// <summary>排队条目的对外样子：只给标识和正文，图片不出界面。</summary>
+    /// <summary>Wire shape of a queued entry: id and text only, images never reach the UI.</summary>
     private static JsonArray QueueEntries(Live live)
     {
         var entries = new JsonArray();
@@ -2417,9 +2405,10 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 送一条排队的话给 Pi。一次只送一条，剩下的等下一回合，跟排队时看到的一致。
-    /// <paramref name="steering"/> 为真时带 <c>streamingBehavior: "steer"</c>，
-    /// Pi 会在下一次调模型前插进去；整轮都结束了才叫（agent_settled）就不带，当作新一轮的起点。
+    /// Send one queued message to Pi. One at a time; the rest wait for the next turn, which
+    /// matches what the queue panel shows. With <paramref name="steering"/> the request
+    /// carries <c>streamingBehavior: "steer"</c> and Pi inserts it before the next model call;
+    /// when called after the whole turn (agent_settled) it is omitted and starts a new turn.
     /// </summary>
     private async Task DeliverQueuedAsync(Live live, bool steering = false)
     {
@@ -2455,9 +2444,11 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 让某个对话重读 agents / skills / prompts / 扩展。Pi 的 RPC 没有 reload 命令，只有扩展上下文里有
-    /// <c>ctx.reload()</c>，所以由我们注进去的 guard 扩展注册一条 <c>/reload</c> 命令，这里用 prompt 触发它。
-    /// 正在跑的对话不动：半路重载会把这一轮的扩展运行时拆掉。
+    /// Make one conversation re-read agents / skills / prompts / extensions. Pi RPC has no
+    /// reload command; only the extension context has <c>ctx.reload()</c>, so the guard
+    /// extension we inject registers a <c>/reload</c> command and this triggers it with a
+    /// prompt. Running conversations are left alone: reloading mid-turn tears down the
+    /// extension runtime of that turn.
     /// </summary>
     private async Task ReloadSessionAsync(string id, CenterConnection sender)
     {
@@ -2475,13 +2466,13 @@ public sealed class CenterHub
 
         try
         {
-            // 用 prompt 命令本身的 response 等：中间不会来 agent_start / message_end，
-            // 所以不会把 /reload 当用户消息存进库，也不会触发「开始工作」。
+            // Wait on the response of the prompt command itself: no agent_start / message_end
+            // arrive, so /reload is neither stored as a user message nor starts a "working" turn.
             await live.Session.SendAsync(
                 new JsonObject { ["type"] = "prompt", ["message"] = "/reload" },
                 TimeSpan.FromSeconds(30));
-            // 命令清单是按 cwd 缓存的（Pi 的 / 命令和 skill:xxx 都在里面），Pi 那边重读了，
-            // 我们这份缓存也得跟着清，不然斜杠菜单里还是老清单。
+            // The command list is cached per cwd (Pi / commands and skill:xxx live in it); after Pi
+            // re-reads, this cache must be dropped or the slash menu keeps the old list.
             var conversation = RequireConversation(id);
             _store.SetSetting("commands:" + conversation.Cwd.ToLowerInvariant(), string.Empty);
             Log.Write($"对话 {id} 重新加载了 agents / skills / prompts / 扩展");
@@ -2512,12 +2503,14 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 中止当前这一轮。Pi 正常会秒回；它要是不理人，别跟着 120 秒的通用超时干等——
-    /// 把子进程收掉，这一轮就算结束了，界面也能从「运行中」里出来。
+    /// Abort the current turn. Pi normally answers at once; if it does not, do not wait out
+    /// the generic 120s timeout. Close the subprocess, the turn counts as finished, and the
+    /// UI can leave "running".
     /// </summary>
     /// <summary>
-    /// 升级前把在跑的那些收掉：先发 abort 让 Pi 自己收尾（这一轮的输出会落库），
-    /// 十几秒还不理人就收子进程——升级要等它，不能无限等下去。
+    /// Before an upgrade, stop the running turns: send abort and let Pi finish (that turn
+    /// output gets persisted), close the subprocess after about ten seconds. The upgrade
+    /// waits for it but cannot wait forever.
     /// </summary>
     private async Task StopAllForUpgradeAsync(List<Live> running)
     {
@@ -2550,7 +2543,6 @@ public sealed class CenterHub
             }
             catch
             {
-                // 已经退了。
             }
 
             SetStreaming(live, false);
@@ -2567,7 +2559,7 @@ public sealed class CenterHub
         try
         {
             await live.Session.SendAsync(new JsonObject { ["type"] = "abort" }, TimeSpan.FromSeconds(5));
-            // 成功路径也留一条：出「按了停止没反应」的时候，得能判断 abort 到底发没发到 Pi。
+            // Keep a line on the success path too: when "stop did nothing" is reported, this shows whether abort actually reached Pi.
             Log.Write($"中止 {id}：Pi 已接受，等它收尾");
             return;
         }
@@ -2583,7 +2575,6 @@ public sealed class CenterHub
         }
         catch
         {
-            // 已经没了。
         }
 
         SetStreaming(live, false);
@@ -2613,9 +2604,10 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 最近用过的模型，最近的在最前，最多 <see cref="RecentModelLimit"/> 个。
-    /// 面板左栏第一项「常用」就是它：常在三四个模型之间来回切，没有这份短名单每次都得翻半天。
-    /// 选过的重复选只往前挪、不占新位置；存 settings 所以桌面和手机看到的是同一份。
+    /// Recently used models, newest first, at most <see cref="RecentModelLimit"/>. The first
+    /// item of the model panel left column is this list: people cycle between three or four
+    /// models and without the short list every switch means scrolling. Picking an existing
+    /// entry only moves it forward; stored in settings so desktop and phone see the same list.
     /// </summary>
     private JsonArray RecentModels()
     {
@@ -2645,8 +2637,9 @@ public sealed class CenterHub
 
         _store.SetSetting("recentModels", new JsonObject { ["models"] = next }.ToJsonString());
 
-        // 这份名单是全局的：别的对话、别的设备开着的面板也要立刻看到新顺序。
-        // 不带 key，前端当全局数据处理——按对话各存一份的话，两边就会各说各的。
+        // The list is global: other conversations and other devices with the panel open must see
+        // the new order at once. Sent without a key so the front-end treats it as global data;
+        // per-conversation copies would drift apart.
         Broadcast(new JsonObject
         {
             ["type"] = "recent_models",
@@ -2666,7 +2659,6 @@ public sealed class CenterHub
         sender.Send(Settings(RequireConversation(id)));
     }
 
-    /// <summary>模型与思考等级是对话自己的设置，改了立刻记下来，下次打开还对得上。</summary>
     private async Task CaptureSettingsAsync(Live live)
     {
         var state = await live.Session.SendAsync(new JsonObject { ["type"] = "get_state" });
@@ -2676,13 +2668,14 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 记下这台机器上「上次用的模型与思考等级」，新建对话时沿用。
-    /// 存 settings 而不是挑最近那条对话：删掉对话后还能记住他上次选的是什么。
+    /// Remember the model and thinking level last used on this machine, applied to new
+    /// conversations. Stored in settings rather than read from the most recent conversation,
+    /// so deleting it does not lose the choice.
     /// </summary>
     /// <summary>
-    /// 新对话沿用上次用的模型与思考等级。
-    /// 不这么做的话 Pi 那边用它自己的默认，界面又回落到等级列表第一条（通常是 low），
-    /// 用户看到的就是「每次新建都变回 low」。
+    /// New conversations inherit the last used model and thinking level. Without this Pi uses
+    /// its own default while the UI falls back to the first entry of the level list (usually
+    /// low), so the user sees "every new conversation resets to low".
     /// </summary>
     private void InheritLastSettings(Conversation conversation)
     {
@@ -2702,9 +2695,10 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 新起的 Pi 子进程用它自己的配置（模型、思考等级都是 Pi 的默认），
-    /// 而界面显示的是对话库里记的——不推过去就是「看到 A、实际跑 B」。
-    /// 每个子进程只推一次；推不动（模型被删了之类）只记日志，不拦着用户说话。
+    /// A freshly started Pi subprocess uses its own config (model and thinking level are Pi
+    /// defaults) while the UI shows what the database recorded. Without pushing, the user
+    /// sees A while B runs. Pushed once per subprocess; a failed push (model deleted, etc.) is
+    /// only logged and never blocks the user from sending.
     /// </summary>
     private async Task ApplyStoredSettingsAsync(Live live)
     {
@@ -2756,15 +2750,15 @@ public sealed class CenterHub
         }
     }
 
-    /// <summary>「常用」最多摆几个，超出去的从末尾挤掉。</summary>
     private const int RecentModelLimit = 7;
 
     private async Task SendModelsAsync(string id, CenterConnection sender, bool force = false)
     {
         RequireConversation(id);
 
-        // 模型列表跟对话无关，缓存起来：只为看一眼历史不该起 Pi 进程。
-        // 缓存要能过期：Pi 那边删掉或改名一个模型，这里不刷新就会一直显示老清单。
+        // The model list is conversation-independent, so cache it: looking at history must not
+        // start a Pi process. The cache must expire: when Pi deletes or renames a model, a stale
+        // cache keeps showing the old list.
         var cachedModels = Parse(_store.GetSetting("models"));
         var cachedLevels = Parse(_store.GetSetting("thinkingLevels"));
         var cachedAt = long.TryParse(_store.GetSetting("modelsAt"), out var stamp) ? stamp : 0;
@@ -2785,8 +2779,9 @@ public sealed class CenterHub
 
         var live = EnsureLive(RequireConversation(id));
 
-        // Pi 正在跑一轮时问它要清单，这条命令会排到这一轮结束才被处理——界面就一直「正在刷新」，
-        // 而且默认超时是 120 秒。这种时候用手里的缓存回，并说清为什么没换新的。
+        // Asking for the list while Pi is running a turn queues the command until that turn ends,
+        // leaving the UI on "refreshing" with a 120s default timeout. Answer from cache and say
+        // why it is not fresh.
         if (live.Streaming && cachedModels is not null && cachedLevels is not null)
         {
             sender.Send(new JsonObject
@@ -2806,10 +2801,11 @@ public sealed class CenterHub
             return;
         }
 
-        // Pi 的 RPC 模式没有 reload/refresh 命令，get_available_models 只回进程启动时读进内存的那份
-        // models.json，之后文件变了也不重读（没有文件监听）。所以要看到新清单，子进程必须重起——
-        // 而且是**所有**对话的都重起，只重起当前这个的话，切到别的对话看到的还是老清单。
-        // 正在工作的对话不动（半路掐断一轮会丢上下文），它空闲后下次发消息时走 RollForward 那条路。
+        // Pi RPC has no reload/refresh command: get_available_models returns the models.json read
+        // at process start and never re-reads it (no file watching). A new list therefore needs
+        // restarted subprocesses, and not just the current one: switching to another conversation
+        // would still show the old list. Working conversations are left alone (cutting a turn
+        // loses context); they roll forward on their next prompt once idle.
         if (force)
         {
             await RestartIdleSessionsAsync(id);
@@ -2821,7 +2817,7 @@ public sealed class CenterHub
         JsonObject? levelData = null;
         try
         {
-            // 别跟着 120 秒的通用超时干等：Pi 不理人时界面得马上有个交代。
+            // Do not wait out the generic 120s timeout: when Pi is unresponsive the UI needs an answer now.
             var models = await live.Session.SendAsync(
                 new JsonObject { ["type"] = "get_available_models" }, TimeSpan.FromSeconds(20));
             var levels = await live.Session.SendAsync(
@@ -2842,8 +2838,9 @@ public sealed class CenterHub
 
         if (modelData is not null && levelData is not null)
         {
-            // 强制刷新回来还是老样子：不是我们没重取，是 Pi 的 models.json 没变——
-            // 那份文件由 magpie（或用户自己）维护，Pi 不会去问 provider 要清单。说清楚，别让人反复点。
+            // A forced refresh returning the same list means the re-fetch worked and Pi models.json
+            // did not change. That file is maintained by magpie (or the user); Pi never asks the
+            // provider for a list. Say so, so people do not keep clicking.
             if (force && cachedModels is not null && modelData.ToJsonString() == cachedModels.ToJsonString())
             {
                 sender.Send(new JsonObject
@@ -2908,9 +2905,10 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// 每 60 秒看一眼：在跑的会话如果一直收不到 Pi 的事件，就把「多久没动静」写进日志。
-    /// 只记不改状态——Pi 可能真的卡在一个长命令里，替他判死会把消息丢在半路；
-    /// 界面那边会把这个时长显示出来，用户自己能看出是卡住了。
+    /// Every 60s, if a running conversation has not received a Pi event, log how long it has
+    /// been quiet. Log only, never change state: Pi may genuinely be inside a long command,
+    /// and declaring it dead would lose messages halfway. The UI shows the elapsed time so
+    /// the user can tell it is stuck.
     /// </summary>
     private void WatchQuietSessions()
     {
@@ -2937,8 +2935,9 @@ public sealed class CenterHub
         _quietTimer?.Dispose();
         _quietTimer = null;
 
-        // 先断开所有客户端：宿主关闭要等连接收尾，客户端还挂着进程就退不出去，
-        // 服务会停在「停止中」，Control 的重启那一步就等到超时（以前就是这么卡住的）。
+        // Disconnect every client first: host shutdown waits for connections to finish, and a
+        // connected client keeps the process alive, so the service sits in "stopping" and the
+        // Control restart step times out (this is exactly how it used to hang).
         CenterConnection[] clients;
         lock (_gate)
         {
@@ -2960,9 +2959,11 @@ public sealed class CenterHub
 
         foreach (var entry in entries)
         {
-            // 每个会话最多等 3 秒：Pi 不理人时服务要能退出，不能让 SCM 等到超时强杀
-            // （.NET 的服务宿主在 StopAsync 被取消时会抛 OperationCanceledException，整个进程当作崩溃退掉，
-            // 之后 SCM 不会再自动拉起——用户那边就成了「重启后起不来」）。
+            // At most 3s per conversation: the service must be able to exit even when Pi is
+            // unresponsive, instead of letting SCM time out and kill it. A cancelled StopAsync in the
+            // .NET service host throws OperationCanceledException and the whole process exits as a
+            // crash, after which SCM may not restart it; the user sees "does not come back after a
+            // restart".
             try
             {
                 var dispose = entry.Session.DisposeAsync().AsTask();
@@ -2988,9 +2989,7 @@ public sealed class CenterHub
         }
     }
 
-    /* ------------------------------------------------------------------ *
-     * 终端：每条对话一个常驻 shell，多端看到的是同一份输出
-     * ------------------------------------------------------------------ */
+    /* ---- Terminal: one persistent shell per conversation, every client sees the same output ---- */
 
     private void StartTerminal(string id, CenterConnection sender)
     {
@@ -3006,7 +3005,6 @@ public sealed class CenterHub
             ["shell"] = terminal.ShellName,
         });
 
-        // 另一个设备先开过，就把已经跑出来的输出补上。
         var tail = terminal.Tail;
         if (tail.Length > 0)
         {
