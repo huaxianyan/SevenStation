@@ -3,6 +3,7 @@ package com.neko7ina.sevenstation.android
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
@@ -10,8 +11,10 @@ import android.os.Looper
 import android.net.Uri
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.ValueCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -90,6 +93,19 @@ fun WebScreen(
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) webView?.reload()
         }
+
+    // The page opens a file picker for attachments. Both the launcher and the pending callback live
+    // here rather than inside the WebView factory: that lambda is not a composable scope.
+    var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val callback = fileCallback ?: return@rememberLauncherForActivityResult
+        fileCallback = null
+        callback.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data),
+        )
+    }
 
     LaunchedEffect(Unit) {
         if (lacksLocalNetwork) permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
@@ -194,6 +210,27 @@ fun WebScreen(
                             bridge.appearanceProvider = { appearanceStore.value.toJson() }
                             addJavascriptInterface(bridge, "SSNative")
 
+                            // The page opens a file picker for attachments; without a chrome client that
+                            // click does nothing at all, which reads as a broken button.
+                            webChromeClient = object : WebChromeClient() {
+                                override fun onShowFileChooser(
+                                    view: WebView,
+                                    callback: ValueCallback<Array<Uri>>,
+                                    params: FileChooserParams,
+                                ): Boolean {
+                                    // Two pickers cannot be open at once; the older one is dropped.
+                                    fileCallback?.onReceiveValue(null)
+                                    fileCallback = callback
+                                    return runCatching {
+                                        filePicker.launch(params.createIntent())
+                                        true
+                                    }.getOrElse {
+                                        fileCallback = null
+                                        false
+                                    }
+                                }
+                            }
+
                             webViewClient = object : WebViewClient() {
                                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                                     bridge.notePageUrl(url)
@@ -251,9 +288,18 @@ fun WebScreen(
                                     view: WebView,
                                     request: WebResourceRequest,
                                 ): Boolean {
-                                    val host = request.url.host ?: return true
-                                    // Only private networks are allowed; anything that is not http(s) goes back to the system.
-                                    return !WebTarget.isPrivateHost(host)
+                                    val url = request.url
+                                    val host = url.host ?: return true
+                                    val scheme = url.scheme?.lowercase()
+                                    // Staying inside the paired Core is the only thing this WebView is for;
+                                    // everything else belongs to the system browser.
+                                    if (scheme in setOf("http", "https") && WebTarget.isPrivateHost(host)) {
+                                        return false
+                                    }
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, url))
+                                    }
+                                    return true
                                 }
                             }
 
