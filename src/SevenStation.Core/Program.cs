@@ -11,15 +11,17 @@ using SevenStation.Shared;
 
 [assembly: SupportedOSPlatform("windows")]
 
-// 同一个 exe 两个角色：带 --runner 就是用户会话里的执行代理，只负责起 Pi、转它的 stdio。
-// 服务账户起的进程落在 Session 0，用户 PATH、凭据、窗口站全都没有，Pi 只能由登录会话里的代理来起。
+// One exe, two roles: with --runner it is the execution proxy inside the user session,
+// which only starts Pi and relays its stdio. A process started by the service lands in
+// Session 0 with no user PATH, credentials or window station, so Pi can only be
+// started by the proxy.
 if (args.Contains("--runner"))
 {
     Environment.Exit(SevenStation.Core.Runner.RunnerHost.Run());
 }
 
-// 排障用：把某个目录的 git 快照打成一坨 JSON 就退出，不起服务、不碰配置。
-// 分支胶囊看到的到底是什么，拿这条命令就能对照。
+// Debugging aid: dump the git snapshot of a directory as JSON and exit. Does not start
+// the service or touch the config; use it to see exactly what the branch pill reads.
 if (args.Contains("--git-status"))
 {
     var index = Array.IndexOf(args, "--git-status");
@@ -32,9 +34,10 @@ if (args.Contains("--git-status"))
 var runningAsService = WindowsServiceHelpers.IsWindowsService();
 Log.Initialize(ProductPaths.CoreLogs, "center.log");
 
-// 交互式启动要求管理员：改监听、动防火墙、重启服务都要它。不给 UAC 就不启动。
-// 服务角色本来就是 SYSTEM，不用；测试用临时目录（SEVENSTATION_CORE_HOME / _DATA_DIR）也放行，
-// 不然开发时每次都要过一遍 UAC。
+// Interactive start requires admin: changing the listen address, touching the firewall
+// or restarting the service all need it, and declining UAC means no start. The service
+// role is SYSTEM already, and test homes (SEVENSTATION_CORE_HOME / _DATA_DIR) are let
+// through so development does not hit UAC every time.
 var sandbox = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SEVENSTATION_CORE_HOME"))
     || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SEVENSTATION_DATA_DIR"));
 if (!runningAsService && !sandbox && !args.Contains("--elevated") && !Elevation.IsElevated)
@@ -53,25 +56,26 @@ Log.Write($"启动（{(runningAsService ? "Windows 服务" : "Seven Station Cont
 
 MigrateLegacyData();
 
-// 配置里没有的 Agent 在装载时就探测补齐：安装程序不问 Pi 在哪，第一次启动自己找。
+// Agents missing from the config are probed at load: the installer does not ask where Pi is, the first start finds it.
 var settings = CoreSettings.LoadOrInitialize(ProductPaths.CoreSettingsFile);
 var listen = Environment.GetEnvironmentVariable("SEVENSTATION_LISTEN") ?? settings.Listen;
 var token = TokenStore.Resolve();
 
-// 静态页永远跟着 exe 走：不管从哪个目录启动，都能找到 wwwroot。
+// Static pages always follow the exe: wwwroot is found no matter which directory it starts from.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
     ContentRootPath = AppContext.BaseDirectory,
 });
-// 被 SCM 拉起时换成服务宿主；Seven Station Control 直接跑时什么也不做。
+// Under SCM this switches to the service host; started directly from Control it does nothing.
 builder.Host.UseWindowsService();
-// 服务宿主默认给 StopAsync 30 秒，超时就把进程当崩溃退（OperationCanceledException），
-// SCM 那边记一次失败。这里放宽到 2 分钟：下面 ShutdownAsync 自己有 8 秒上限，正常远用不到；
-// 万一真卡住，宁可多等一会儿也别让服务「重启后起不来」。
+// The service host allows 30s for StopAsync and treats a timeout as a crash
+// (OperationCanceledException), which SCM records as a failure. Raised to 2 minutes:
+// ShutdownAsync below has its own 8s cap and normally needs far less, but if it ever
+// hangs, waiting is better than a service that does not come back after a restart.
 builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromMinutes(2));
 builder.WebHost.UseUrls(listen);
-// 日志写自己的文件，Seven Station Control 只留启动那几行，免得被 ASP.NET 默认日志淹掉。
+// Log to its own file: Control keeps only the startup lines and the ASP.NET default logging must not drown them.
 builder.Logging.ClearProviders();
 builder.Logging.AddProvider(new FileLoggerProvider());
 
@@ -87,7 +91,7 @@ app.UseWebSockets();
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
 {
-    // 前端是跟着 Seven Station Core 一起更新的，客户端不能拿着旧缓存跑：每次都要回 Seven Station Core 确认。
+    // The front-end ships together with Core, so clients must not run stale cache: revalidate with Core every time.
     OnPrepareResponse = context =>
         context.Context.Response.Headers.CacheControl = "no-cache, must-revalidate",
 });
@@ -112,7 +116,7 @@ app.Map("/ws", async (HttpContext context) =>
     await connection.RunAsync(context.RequestAborted);
 });
 
-// 管理接口只认主令牌：设备令牌能看对话，但不能给自己再发一个。
+// Admin endpoints accept only the main token: a device token can read conversations but cannot mint another one.
 bool Admin(HttpContext context) => TokenStore.Matches(context, token);
 
 var port = new Uri(listen).Port;
@@ -139,7 +143,6 @@ app.MapPost("/api/devices", async (HttpContext context) =>
     }
     catch
     {
-        // 没带 body 就用默认名字。
     }
 
     var device = devices.Add(name ?? string.Empty);
@@ -157,10 +160,10 @@ app.MapPost("/api/devices/{id}/revoke", (HttpContext context, string id) =>
 });
 
 /// <summary>
-/// 把一段文字画成二维码（SVG）。Control 拿它直接塞进页面，自己不用引二维码库，
-/// Control 那边也就不必处理二进制响应。
+/// Render text as a QR code (SVG). Control drops it straight into the page, so it needs
+/// no QR library and never handles a binary response.
 /// </summary>
-// 执行代理的状态：Pi 只在用户登录会话里跑，这里告诉界面连没连上。
+// Execution proxy status: Pi only runs in the user session, so tell the UI whether it is connected.
 app.MapGet("/api/runner", (HttpContext context) =>
     Admin(context)
         ? Results.Json(new
@@ -190,10 +193,11 @@ app.MapGet("/health", () => Results.Json(new
 
 app.Lifetime.ApplicationStopping.Register(() =>
 {
-    // 收尾要有上限：Pi 子进程或哪条连接不理人时，不能让服务卡在「停止中」等 SCM 强杀。
-    // 但这个上限必须比宿主自己的停止超时短：.NET 的服务宿主 StopAsync 被取消时会抛
-    // OperationCanceledException 把整个进程当崩溃退掉，SCM 记一次失败后可能不再自动拉起
-    // （2026-11-30 就是这么「重启后起不来」的）。
+    // Shutdown needs a cap: if a Pi child or a connection never lets go, the service must
+    // not sit in "stopping" until SCM kills it. The cap must stay below the host own stop
+    // timeout: a cancelled StopAsync throws OperationCanceledException, the process exits as
+    // a crash, and SCM may not restart it afterwards (2026-11-30: "does not come back after
+    // a restart").
     var shutdown = hub.ShutdownAsync();
     if (!shutdown.Wait(TimeSpan.FromSeconds(8)))
     {
@@ -215,8 +219,9 @@ if (!runningAsService)
 app.Run();
 
 /// <summary>
-/// 0.3.0 之前 Seven Station Core 和客户端共用 <c>%LOCALAPPDATA%\SevenStation</c>。按 D7 拆开后 Seven Station Core 搬到
-/// <c>%ProgramData%\SevenStation.Core</c>，老库与老令牌复制一次过去，别让用户丢历史。
+/// Before 0.3.0 Core and the client shared <c>%LOCALAPPDATA%\SevenStation</c>. After the
+/// D7 split Core moved to <c>%ProgramData%\SevenStation.Core</c>; the old database and
+/// token are copied over once so nobody loses history.
 /// </summary>
 static void MigrateLegacyData()
 {
@@ -281,7 +286,7 @@ internal static class TokenStore
         return generated;
     }
 
-    /// <summary>请求里带的令牌：<c>?token=</c> 或 <c>Authorization: Bearer</c>。</summary>
+    /// <summary>Token from the request: <c>?token=</c> or <c>Authorization: Bearer</c>.</summary>
     public static string Provided(HttpContext context)
     {
         var provided = context.Request.Query["token"].ToString();
@@ -298,7 +303,7 @@ internal static class TokenStore
         return provided;
     }
 
-    /// <summary>跟主令牌比，长度先比再定长比，避免按字节泄露时间差。</summary>
+    /// <summary>Compare against the main token: length first, then fixed time, so timing does not leak bytes.</summary>
     public static bool Matches(HttpContext context, string expected)
     {
         var provided = Provided(context);
