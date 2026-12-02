@@ -159,16 +159,22 @@ public sealed class DeviceStore
         return token.Length <= 8 ? token : token[..8] + "…";
     }
 
-    /// <summary>Private addresses of this machine, offered to the user by Control (home Wi-Fi, and later the EasyTier virtual segment).</summary>
+    /// <summary>
+    /// Private addresses of this machine, offered by Control when minting a device token. Virtual
+    /// adapters (VMware, Hyper-V, VirtualBox) are dropped on the way out: a phone can never reach
+    /// them, and they only turn a one-line answer into a drop-down of four.
+    /// </summary>
     public static JsonArray Addresses(int port)
     {
-        var items = new JsonArray();
+        var found = new List<(string Address, string Name, string Url, bool Virtual, int Rank)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
         {
             if (nic.OperationalStatus != OperationalStatus.Up) continue;
             if (nic.NetworkInterfaceType == NetworkInterfaceType.Loopback) continue;
+
+            var virtualAdapter = IsVirtualAdapter(nic);
 
             foreach (var info in nic.GetIPProperties().UnicastAddresses)
             {
@@ -178,17 +184,70 @@ public sealed class DeviceStore
 
                 var address = info.Address.ToString();
                 if (!seen.Add(address)) continue;
-                items.Add(new JsonObject
-                {
-                    ["address"] = address,
-                    ["name"] = nic.Name,
-                    ["url"] = $"http://{address}:{port}",
-                });
+                found.Add((address, nic.Name, $"http://{address}:{port}", virtualAdapter, Rank(nic)));
             }
+        }
+
+        // The first entry is what the dialog preselects, so a wired or wireless adapter has to
+        // come before tunnel adapters (ZeroTier, Tailscale, ...) that only some devices can use.
+        found.Sort((a, b) => a.Rank.CompareTo(b.Rank));
+
+        // A real adapter always wins; virtual ones are only offered when there is nothing else,
+        // which is the case on a machine whose only link is some tunnel adapter.
+        var chosen = found.Exists(entry => !entry.Virtual)
+            ? found.FindAll(entry => !entry.Virtual)
+            : found;
+
+        var items = new JsonArray();
+        foreach (var entry in chosen)
+        {
+            items.Add(new JsonObject
+            {
+                ["address"] = entry.Address,
+                ["name"] = entry.Name,
+                ["url"] = entry.Url,
+            });
         }
 
         return items;
     }
+
+    /// <summary>
+    /// 0 for the usual home link, higher for the ones a phone probably cannot use, so the dialog
+    /// can preselect the first entry and be right most of the time.
+    /// </summary>
+    private static int Rank(NetworkInterface nic)
+    {
+        if (IsVirtualAdapter(nic)) return 3;
+
+        var text = nic.Name + " " + nic.Description;
+        if (TunnelAdapterMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+        {
+            return 2;
+        }
+
+        return nic.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211
+            ? 0
+            : 1;
+    }
+
+    /// <summary>Overlay adapters a phone only reaches through the same client, if at all.</summary>
+    private static readonly string[] TunnelAdapterMarkers =
+    {
+        "zerotier", "tailscale", "easytier", "wireguard", "openvpn", "nordlynx", "wintun",
+    };
+
+    /// <summary>VMware, Hyper-V and VirtualBox adapters: no phone can route to these.</summary>
+    private static bool IsVirtualAdapter(NetworkInterface nic)
+    {
+        var text = nic.Name + " " + nic.Description;
+        return VirtualAdapterMarkers.Any(marker => text.Contains(marker, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly string[] VirtualAdapterMarkers =
+    {
+        "vmware", "vmnet", "hyper-v", "vethernet", "virtualbox", "vbox", "tap-", "tap-windows",
+    };
 
     private static bool IsPrivate(IPAddress address)
     {

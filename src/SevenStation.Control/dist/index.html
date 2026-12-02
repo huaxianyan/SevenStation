@@ -740,6 +740,22 @@
     return invoke('core_api', { method, path, body: body === undefined ? null : body });
   }
 
+  // The address usually stays the same between devices, so the next token starts from the last pick.
+  function rememberedAddress() {
+    try {
+      return localStorage.getItem('sevenstation.deviceAddress') || '';
+    } catch {
+      return '';
+    }
+  }
+
+  function rememberAddress(url) {
+    try {
+      localStorage.setItem('sevenstation.deviceAddress', url);
+    } catch {
+    }
+  }
+
   async function loadDevices() {
     try {
       const data = JSON.parse(await coreApi('GET', '/api/devices'));
@@ -816,13 +832,16 @@
       try {
         const data = JSON.parse(await coreApi('GET', '/api/addresses'));
         const select = el('deviceAddress');
+        const remembered = rememberedAddress();
         for (const entry of data.addresses || []) {
           const option = document.createElement('option');
           option.value = entry.url;
           option.textContent = entry.url + '  ' + entry.name;
+          if (entry.url === remembered) option.selected = true;
           select.appendChild(option);
         }
-        el('deviceAddressRow').hidden = !select.options.length;
+        // One candidate is not a choice: keep the value, drop the drop-down.
+        el('deviceAddressRow').hidden = select.options.length < 2;
       } catch {
         el('deviceAddressRow').hidden = true;
       }
@@ -861,6 +880,7 @@
       const device = created.device;
 
       const base = el('deviceAddress').value || (state && state.listen) || 'http://127.0.0.1:8787';
+      rememberAddress(base);
       const url = base.replace(/\/$/, '') + '/?token=' + encodeURIComponent(device.token);
 
       el('deviceUrl').textContent = url;
