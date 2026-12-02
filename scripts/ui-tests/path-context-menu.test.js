@@ -1,5 +1,5 @@
-// 路径链接的右键菜单：不能再弹浏览器那三项（打开链接 / 另存为 / 复制链接），
-// 要给的是「复制路径 / 打开所在目录 / 复制文件」。
+// Context menu on path links: the browser's three items (open link / save as / copy link) are
+// useless here, so it offers "copy path / open containing folder / copy file" instead.
 const { boot, checker } = require('./boot');
 
 const { window, document } = boot(`
@@ -32,22 +32,22 @@ const link = document.querySelector('.link-path');
 ok(Boolean(link), '正文里的路径被认成可点链接');
 ok(link.dataset.path === path, '链接上带着完整路径');
 
-// 没装壳（浏览器里）：只剩打开与复制路径
+// No shell (in a browser): only open and copy path
 const first = rightClick(link);
 ok(first.defaultPrevented, '右键被拦下来，浏览器那三项不会出现');
 ok(Boolean(menu()), '弹的是我们自己的菜单');
 ok(JSON.stringify(items()) === JSON.stringify(['打开', '复制路径']), '浏览器里只有两项：' + items().join(','));
 
-// 点别处关掉
+// Clicking elsewhere closes it
 document.body.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(menu() === null, '点别处就收起来');
 
-// Esc 也收
+// Esc closes it too
 rightClick(link);
 document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
 ok(menu() === null, 'Esc 收起来');
 
-// 装了壳：多出「打开所在目录」「复制文件」，并且真的调壳
+// With a shell: "open containing folder" and "copy file" appear and really call the shell
 const calls = [];
 window.__TAURI__ = { core: { invoke: (command, args) => { calls.push([command, args]); return Promise.resolve(); } } };
 
@@ -68,7 +68,7 @@ const reveal = [...document.querySelectorAll('.ctx-item')].find((node) => node.t
 reveal.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(calls.length === 2 && calls[1][0] === 'reveal_in_explorer', '调的是 reveal_in_explorer');
 
-// 网址链接的右键菜单不动（系统那套对网址是有用的）
+// URL links keep the browser menu (the system one is useful for URLs)
 window.__render('看 https://github.com/huaxianyan/SevenStation 这个仓库。');
 const outLink = document.querySelector('.md a[href]');
 const outEvent = rightClick(outLink);

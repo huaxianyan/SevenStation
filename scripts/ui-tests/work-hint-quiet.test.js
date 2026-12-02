@@ -1,4 +1,4 @@
-// 卡住的时候界面要看得出来：光「工作 8 小时」分不清是在跑还是在等。
+// A stuck run must be visible: "working 8 hours" alone cannot tell running from waiting.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`
@@ -18,31 +18,31 @@ const { window } = boot(`
 const { ok, done } = checker();
 window.__session('c-quiet');
 
-// 一直在动：只说时长
+// Always moving: show the duration only
 window.__quiet('c-quiet', 2000);
 window.__paint();
 ok(window.__hint() === '工作 8 小时 30 分 · Enter 排队', '刚有动静：只报时长');
 
-// 3 分钟没动静
+// 3 minutes of silence
 window.__quiet('c-quiet', 3 * 60 * 1000 + 5000);
 window.__paint();
 const quiet = window.__hint();
 ok(quiet.indexOf('3 分 5 秒没动静') >= 0, '3 分钟没动静要说出来：' + quiet);
 ok(quiet.indexOf('可能卡住') === -1, '3 分钟还不下结论');
 
-// 10 分钟没动静
+// 10 minutes of silence
 window.__quiet('c-quiet', 11 * 60 * 1000);
 window.__paint();
 const stuck = window.__hint();
 ok(stuck.indexOf('11 分没动静') >= 0, '还是一直报时长：' + stuck);
 ok(stuck.indexOf('可能卡住了') >= 0, '10 分钟以上明说可能卡住：' + stuck);
 
-// 又来动静了就恢复
+// Movement again: back to normal
 window.__touch('c-quiet');
 window.__paint();
 ok(window.__hint() === '工作 8 小时 30 分 · Enter 排队', '有动静之后恢复平常的样子');
 
-// 从没收到过事件的会话（刚建的）不该立刻报没动静
+// A conversation that never received an event (just created) must not report silence immediately
 window.__session('c-fresh');
 window.__paint();
 ok(window.__hint().indexOf('没动静') === -1, '刚开的会话不算没动静：' + window.__hint());

@@ -1,7 +1,8 @@
-// 展开样式：内容与正文左对齐，思考斜体是个开关。
+// Flat style: content is left-aligned with body text; thinking italic is a setting.
 //
-// jsdom 不算样式，所以对齐只断言 styles.css 里那几条没有左缩进；
-// 斜体开关断的是真实 DOM（渲染路径会按 prefs.thinkItalic 加 class），以及设置页只在展开样式下出现。
+// jsdom does not compute styles, so alignment only asserts that the rules in styles.css have
+// no left indent; the italic switch asserts real DOM (the render path adds the class from
+// prefs.thinkItalic) and that the setting only appears in the flat style.
 const fs = require('node:fs');
 const path = require('node:path');
 const { boot, checker } = require('./boot');
@@ -47,7 +48,7 @@ const { window, document } = boot(`
 
 const { ok, done } = checker();
 
-// ── 对齐：展开样式的内容不再往右缩 ──
+// -- Alignment: flat content no longer indents --
 const think = rule('.st-flat-think');
 const block = rule('.st-flat-block');
 ok(think !== null && block !== null, '思考和工具内容两条规则都在');
@@ -55,7 +56,7 @@ if (think) ok(!/margin:[^;]*\s24px/.test(think), '思考不缩进 24px');
 if (block) ok(!/margin:[^;]*\s24px/.test(block), '工具内容不缩进 24px');
 ok(/\.st-flat-think\.is-italic\s*\{[^}]*font-style:\s*italic/.test(css), '斜体是一条可选的 is-italic 规则，不是默认样式');
 
-// ── 斜体开关：默认正体，打开才有 ──
+// -- Italic switch: upright by default, only when turned on --
 window.__render(true);
 let el = window.__think();
 ok(el !== null, '展开样式有思考块');
@@ -69,14 +70,14 @@ window.__setItalic(false);
 el = window.__think();
 ok(el && !el.classList.contains('is-italic'), '关掉后回到正体');
 
-// ── 设置页：这个开关只在展开样式下出现 ──
+// -- Settings: the switch only appears in the flat style --
 const collapsedText = window.__appearanceText(false);
 ok(collapsedText.indexOf('思考用斜体') < 0, '折叠样式下不显示斜体开关');
 
 const flatText = window.__appearanceText(true);
 ok(flatText.indexOf('思考用斜体') >= 0, '展开样式下显示斜体开关');
 
-// 收尾：别把状态留给后面的测试
+// Cleanup: do not leave state behind for later tests
 window.__setItalic(false);
 
 done();

@@ -1,6 +1,6 @@
-// 界面冒烟：用 CDP 驱动真实窗口跑一遍主链路。
-// 前置：应用已用 --remote-debugging-port=9222 启动（scripts/dev-run.ps1 会做）。
-// 用法：node scripts/ui-smoke.mjs --cwd work\smoke\ui-ws
+// UI smoke test: drive a real window over CDP through the main path.
+// Prerequisite: the app was started with --remote-debugging-port=9222 (scripts/dev-run.ps1 does that).
+// Usage: node scripts/ui-smoke.mjs --cwd work\smoke\ui-ws
 import { existsSync } from 'node:fs';
 
 const args = process.argv.slice(2);
@@ -29,7 +29,7 @@ async function findPage() {
       const page = targets.find((target) => target.type === 'page' && !String(target.url).startsWith('devtools://'));
       if (page) return page;
     } catch {
-      // 应用可能还没起来。
+      // The app may not be up yet.
     }
     await sleep(500);
   }
@@ -88,7 +88,7 @@ const beforeKey = await evaluate('return current() ? current().key : null');
 
 await evaluate(`if (!window.send({ type: 'new_conversation', cwd: ${JSON.stringify(cwd)} })) fail('还没连上中心'); return true;`);
 
-// 已经开着一个会话时线程本来就是可见的，所以要等「换成了新会话」而不是等它出现。
+// With a conversation already open the thread is visible anyway, so wait for "switched to the new conversation" rather than for it to appear.
 let ready = false;
 for (let i = 0; i < 90; i++) {
   const key = await evaluate('return current() ? current().key : null');
@@ -100,7 +100,7 @@ for (let i = 0; i < 90; i++) {
 }
 if (!ready) fail('新建会话没有进入就绪状态');
 
-// 模型是中心从 Pi 那边取一次再缓存的，冷启动要等几秒；胶囊上应该出现模型名。
+// The model list is fetched once from Pi and cached, so a cold start takes a few seconds; the pill should show the model name.
 let modelText = '';
 for (let i = 0; i < 40; i++) {
   modelText = await evaluate('return document.getElementById("modelPillText").textContent');
@@ -142,7 +142,7 @@ if (!threadText.includes('冒烟通过')) fail('回合结束后线程里没有�
 
 const usage = await evaluate('return document.getElementById("ctxUsage").textContent');
 
-// 新会话的文件是首次消息后才落盘的，收尾后列表应该已经把它带上。
+// A new conversation file is only written after the first message, so the list should carry it once the turn settles.
 let listed = 0;
 for (let i = 0; i < 20; i++) {
   listed = await evaluate('return document.querySelectorAll(".session-item").length');

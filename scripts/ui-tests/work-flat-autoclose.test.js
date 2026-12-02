@@ -1,4 +1,4 @@
-// 平铺模式：一条命令跑完，当场就自动收起——不用等整轮重画。
+// Flat style: a command that finishes collapses on the spot - no waiting for the whole turn to redraw.
 const { boot, checker } = require('./boot');
 
 const { window, document } = boot(`
@@ -16,7 +16,7 @@ const { window, document } = boot(`
 
 const { ok, done } = checker();
 
-// 一条正在跑的 bash，还没有 toolResult
+// A running bash without a toolResult yet
 const messages = [
   { role: 'user', content: [{ type: 'text', text: '跑一下' }], timestamp: 1000 },
   {
@@ -37,7 +37,7 @@ const running = rowOf('a1');
 ok(Boolean(running), '正在跑的步骤在 DOM 里');
 ok(running.querySelector('.st-row').classList.contains('is-open'), '正在跑：内容是铺开的');
 
-// Pi 回报结果：这一步完成（就地更新，不走整轮重画）
+// Pi reports the result: this step is done (updated in place, no full redraw)
 const hit = session.toolIndex.get('a1');
 hit.block.output = 'done';
 hit.block.done = true;
@@ -50,14 +50,14 @@ ok(finished && !finished.querySelector('.st-row').classList.contains('is-open'),
 ok(finished && finished.classList.contains('is-collapsed'), '收起态带 is-collapsed');
 ok(finished && finished.querySelector('.st-flat-block').hidden, '内容块跟着隐藏');
 
-// 用户手动点开完成的步骤：之后再有更新也不该被压回去
+// The user manually opens a finished step: later updates must not push it back
 finished.querySelector('.st-row').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 ok(finished.querySelector('.st-row').classList.contains('is-open'), '手动点开');
 window.__patch();
 const afterManual = rowOf('a1');
 ok(afterManual && afterManual.querySelector('.st-row').classList.contains('is-open'), '手动展开后，后续更新不再自动收起');
 
-// 思考不受影响：一直铺开
+// Thinking is unaffected: it stays open
 const thinkMessages = [
   { role: 'user', content: [{ type: 'text', text: '想想' }], timestamp: 1000 },
   { role: 'assistant', content: [{ type: 'thinking', thinking: '让我想想这个问题。' }], timestamp: 1100 },

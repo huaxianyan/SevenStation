@@ -1,4 +1,4 @@
-// 有对话在跑的时候点升级：先问一句，确认后才带 stopRunning 发出去。
+// Clicking upgrade while a turn runs: ask first, send with stopRunning only after confirmation.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`
@@ -26,7 +26,7 @@ const { ok, done } = checker();
 const list = window.__list;
 const upgrade = window.__upgrade;
 
-// 1. 没有对话在跑：直接发，不带 stopRunning
+// 1. Nothing running: send directly, no stopRunning
 window.__reset();
 list([{ id: 'c-a', title: '甲', working: false }]);
 upgrade();
@@ -34,7 +34,7 @@ let reqs = window.__upgradeReqs();
 ok(reqs.length === 1 && reqs[0].stopRunning === undefined, '空闲时直接升级：' + JSON.stringify(reqs));
 ok(!window.__modalOpen(), '不弹窗');
 
-// 2. 有对话在跑：先弹窗，什么也不发
+// 2. Something running: show the dialog, send nothing
 window.__reset();
 list([
   { id: 'c-a', title: '甲', working: true },
@@ -47,13 +47,13 @@ const buttons = window.__modalButtons();
 ok(buttons.includes('停下并升级') && buttons.includes('等它跑完'), '两个选择都在：' + JSON.stringify(buttons));
 ok(window.__modalText().includes('甲'), '说明里指名是哪个对话：' + window.__modalText().slice(0, 60));
 
-// 3. 选「等它跑完」：什么都不发生
+// 3. "Wait for it": nothing happens
 window.__reset();
 ok(window.__clickModal('等它跑完'), '能找到取消按钮');
 ok(!window.__modalOpen(), '取消后关窗');
 ok(window.__upgradeReqs().length === 0, '取消就不升级');
 
-// 4. 选「停下并升级」：带上 stopRunning
+// 4. "Stop and upgrade": stopRunning is included
 window.__reset();
 upgrade();
 ok(window.__clickModal('停下并升级'), '能找到确认按钮');
@@ -61,7 +61,7 @@ reqs = window.__upgradeReqs();
 ok(reqs.length === 1 && reqs[0].stopRunning === true, '确认后要求先停再升：' + JSON.stringify(reqs));
 ok(!window.__modalOpen(), '确认后关窗');
 
-// 5. 多个在跑：都写进说明，别只提一个
+// 5. Several running: all named in the message, not just one
 window.__reset();
 list([
   { id: 'c-a', title: '甲', working: true },

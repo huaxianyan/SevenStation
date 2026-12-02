@@ -1,11 +1,11 @@
-// 执行代理链路的冒烟：核心 → 命名管道 → 代理（用户会话）→ Pi，真给模型发一句话。
+// Execution proxy smoke: Core -> named pipe -> proxy (user session) -> Pi, really sending one message to the model.
 //
-// 前置：核心与代理都在跑，且用同一个 SEVENSTATION_RUNNER_PIPE。
-// 用 Node 22 跑（pi-node 里那个）：PATH 上的 node 20 没有全局 WebSocket，会直接 ReferenceError。
-// 沙箱起法（临时 home，别用 8787）：
+// Prerequisite: Core and the proxy are both running with the same SEVENSTATION_RUNNER_PIPE.
+// Use Node 22 (the one in pi-node): the node 20 on PATH has no global WebSocket and fails with ReferenceError.
+// Sandbox setup (temp home, not 8787):
 //   SEVENSTATION_CORE_HOME=work\smoke\runner-home dotnet SevenStation.Core.dll --runner &
 //   SEVENSTATION_CORE_HOME=work\smoke\runner-home SEVENSTATION_LISTEN=http://127.0.0.1:8937 dotnet SevenStation.Core.dll &
-// 用法：node scripts/runner-smoke.mjs --port 8937 --home work\smoke\runner-home --cwd work\smoke\runner-cwd
+// Usage: node scripts/runner-smoke.mjs --port 8937 --home work\smoke\runner-home --cwd work\smoke\runner-cwd
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -41,7 +41,7 @@ const timer = setTimeout(() => {
   done(false, '90 秒内没等到 agent_settled（见过的事件：' + [...seen].join(', ') + '）');
 }, 90000);
 
-// Pi 的消息是 { role, content: [{ type: 'text', text }] }，正文要从 content 里拼。
+// Pi messages are { role, content: [{ type: 'text', text }] }; the body is assembled from content.
 const textOf = (payload) => {
   const content = payload?.content;
   if (typeof content === 'string') return content;

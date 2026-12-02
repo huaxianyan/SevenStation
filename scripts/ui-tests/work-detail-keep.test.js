@@ -1,4 +1,4 @@
-// 工作中展开的详情不被新步骤收起，也不把人拽到底部。
+// A detail expanded mid-turn is not collapsed by a new step, and the reader is not yanked to the bottom.
 const { boot, checker } = require('./boot');
 
 const { window, document } = boot(`
@@ -52,7 +52,7 @@ target.querySelector('.st-row').dispatchEvent(new window.MouseEvent('click', { b
 ok(!target.querySelector('.st-more').hidden, '点开详情');
 ok(target.querySelector('.st-more').textContent.includes('README'), '详情里是这条命令');
 
-// 同一条消息里又调了一次工具：这一段往后长一行
+// Another tool call in the same message: this segment grows by one row
 const live = session.items[session.items.length - 1];
 live.blocks.push({ type: 'toolCall', id: 't3', name: 'bash', args: {}, argsText: '', output: '', running: true, done: false, isError: false, durationMs: null });
 session.toolIndex.set('t3', { item: live, block: live.blocks[live.blocks.length - 1] });
@@ -65,18 +65,18 @@ ok(after && after.querySelector('.st-more').textContent.includes('README'), '详
 ok(groups()[1].querySelectorAll('.st-row').length === 3, '新步骤是追加的（该段现在 3 行）');
 ok(after === target, '原来那一行的节点没被重建');
 
-// 整轮重画也要留住展开的详情
+// A full redraw must keep the expanded detail too
 window.__rerender();
 const restored = rowOf(2, 't2');
 ok(restored && !restored.querySelector('.st-more').hidden, '整轮重画之后详情仍然展开');
 
-// 没贴底时重画不该把人拽到底部
+// When not at the bottom, a redraw must not yank the reader down
 window.__scrollTop(0);
 window.__rerender();
 ok(window.__scrollTop() === 0, '没贴底就保持原位（scrollTop=' + window.__scrollTop() + '）');
 
 
-// 一段里并行两个工具，先回来的不是最后一行：那一行也要跟着变（不要一直转圈）
+// Two tools in parallel in one segment, the first to finish is not the last row: that row must update too (no endless spin)
 const groupWrap = document.querySelectorAll('.work')[1];
 const rowsBefore = [...groupWrap.querySelectorAll('.st-row')].map((node) => node.textContent.trim());
 ok(rowsBefore.length >= 2, '该段有多行可测：' + rowsBefore.length);
@@ -90,14 +90,14 @@ session.toolIndex.set('t7', { item: early, block: early.blocks[early.blocks.leng
 session.toolIndex.set('t8', { item: early, block: early.blocks[early.blocks.length - 1] });
 window.__patch();
 
-// t7 先完成，但它不是最后一行
+// t7 finishes first, but it is not the last row
 const t7block = early.blocks[early.blocks.length - 2];
 t7block.done = true;
 t7block.running = false;
 t7block.durationMs = 5;
 window.__patch();
 
-// t7 与更早的 t3 同类，合并成一行；这一行不是最后一行，也要跟着从「进行中」变成完成
+// t7 merges with the earlier t3 into one row; that row is not the last one either and must still flip from "running" to done
 const merged = [...document.querySelectorAll('.work')[1].querySelectorAll('.st-item')]
   .find((node) => node.dataset.step === 't3');
 ok(Boolean(merged), '找到合并出来的那一行（t3 + t7）');

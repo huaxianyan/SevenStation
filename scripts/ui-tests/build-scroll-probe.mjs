@@ -1,5 +1,6 @@
-// 在真浏览器里跑真实的 app.js（不是导出的 HTML 快照），用来看 work-body 的滚动行为。
-// 用途：验证「滚到底后『回到最新』是否消失」，这类问题 jsdom 判不出来（不算样式、没有真实尺寸）。
+// Run the real app.js in a real browser (not the exported HTML snapshot) to inspect work-body
+// scrolling. Use it for "does back-to-latest disappear after scrolling to the bottom" - jsdom
+// cannot judge this (no styles, no real sizes).
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,11 +15,11 @@ const app = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
 
 const seed = `
-// 20 个工具步骤：足够把 work-body 撑到 max-height 以上
+// 20 tool steps: enough to push work-body past max-height
 const messages = [{ role: 'user', content: [{ type: 'text', text: '跑一堆命令' }], timestamp: Date.now() - 60000 }];
 let t = Date.now() - 50000;
 for (let i = 0; i < 20; i++) {
-  // 交替 bash / read：连续同类步骤会被合并成一行，交替才能堆出可滚动的高度
+  // Alternate bash / read: consecutive same-kind steps merge into one row, alternating stacks up height
   const tool = i % 2 === 0
     ? { type: 'toolCall', id: 't' + i, name: 'bash', arguments: { command: 'echo ' + i } }
     : { type: 'toolCall', id: 't' + i, name: 'read', arguments: { path: 'src/file' + i + '.txt' } };
@@ -41,7 +42,7 @@ onSessionState({
   messages: messages,
 });
 app.currentKey = 'c1';
-// 把这一段工作展开，否则 work-body 是 display:none，没法滚
+// Expand this segment, otherwise work-body is display:none and cannot scroll
 const s = app.byKey.get('c1');
 if (s) { s.streaming = false; s.ui.work.set([...s.ui.work.keys()][0] || '', true); }
 renderThread();
@@ -50,7 +51,7 @@ renderThread();
 const page = html
   .replace('</head>', () => `<style>${css}</style></head>`)
   .replace('</body>', () => `<script>
-// 真实浏览器里没有 Core 可连：把 WebSocket 换成空壳，别让 app.js 在初始化时抛。
+// No Core to connect to in a real browser: replace WebSocket with a stub so app.js does not throw during init.
 window.WebSocket = class {
   constructor() { this.readyState = 1; }
   send() {}

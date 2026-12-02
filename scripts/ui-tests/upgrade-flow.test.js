@@ -1,8 +1,8 @@
-// 升级：开始一张卡片转圈，结束原地换字——不弹第二个；重复点也不会重复发。
+// Upgrade: one card spins at the start and swaps text in place at the end - no second card; repeated clicks do not send twice.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
-  // jsdom 没有 Web Animations，换字时的过渡直接跳过。
+  // jsdom has no Web Animations; skip the transition when swapping text.
   Element.prototype.animate = function () { return { onfinish: null, cancel() {} }; };
   window.__sent = [];
   send = (message) => window.__sent.push(message);
@@ -36,19 +36,19 @@ ok(toasts().length === 1, '开始升级只出现一张卡片');
 ok(toasts()[0].classList.contains('is-busy'), '这张卡片带转圈');
 ok(toasts()[0].textContent.includes('1.5.2 → 1.6.0'), '卡片上写着从哪个版本到哪个版本：' + toasts()[0].textContent);
 
-// Pi 升完接着升扩展：还是同一张卡片。
+// After Pi comes the extensions: still the same card.
 window.__dispatch({ type: 'update_job', state: 'running', target: 'extensions' });
 ok(toasts().length === 1, '第二阶段不另开一张卡片');
 ok(toasts()[0].textContent.includes('扩展'), '卡片换成「正在更新扩展」：' + toasts()[0].textContent);
 
-// 升完：原地换字，转圈收掉。
+// Done: text swapped in place, spinner removed.
 window.__dispatch({ type: 'update_job', state: 'done', text: 'Pi 已升级到 1.6.0，1 个扩展也更新好了' });
 ok(toasts().length === 1, '结束时还是那一张卡片');
 ok(!toasts()[0].classList.contains('is-busy'), '结束时转圈收掉');
 ok(toasts()[0].textContent === 'Pi 已升级到 1.6.0，1 个扩展也更新好了', '卡片上写的是结果');
 ok(!upgradeButton().disabled, '升级结束后按钮恢复');
 
-// 失败：同一张卡片翻成红字，并说清楚还在原来那个版本。
+// Failure: the same card turns red and says the old version is still in use.
 window.__requestUpgrade();
 window.__dispatch({ type: 'update_job', state: 'running', target: 'Pi', from: '1.5.2', to: '1.6.0' });
 window.__dispatch({ type: 'update_job', state: 'failed', text: '升级没成功：装不上，还在 1.5.2' });
@@ -56,7 +56,7 @@ const failed = toasts().filter((node) => node.classList.contains('error'));
 ok(failed.length === 1, '失败时卡片标成错误态');
 ok(failed[0].textContent.includes('还在 1.5.2'), '失败文案说清还在哪个版本：' + failed[0].textContent);
 
-// 被拒绝（比如有对话在跑）时没有进行中的卡片，直接来一条提示。
+// Rejected (a turn is running): no in-progress card, just a notice.
 const before = toasts().length;
 window.__dispatch({ type: 'update_job', state: 'failed', text: '现在有对话正在跑，等它结束再升级' });
 ok(toasts().length === before + 1, '没有进行中卡片时，失败照样出一条提示');

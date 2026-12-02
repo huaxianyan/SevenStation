@@ -1,4 +1,4 @@
-// 扩展页要显示更新状态：有新版的行带「有新版」徽标，钉住的标明不检查，侧栏橙点跟着 updates 走。
+// The extensions page shows update state: rows with a newer version carry a badge, pinned ones say they are not checked, and the sidebar orange dot follows updates.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`
@@ -36,7 +36,7 @@ const exts = [
   { source: 'git:github.com/huaxianyan/pi-smart-compact@v2ex-recovery', kind: 'git', name: 'pi-smart-compact', path: 'C:/x/pi-smart-compact', installed: true, version: '' },
 ];
 
-// 1. 没有 updates 快照：页头说明去哪查，行不带更新徽标
+// 1. No updates snapshot: the page header says where to check, rows have no badge
 window.__extensions(exts);
 window.__openPage();
 ok(window.__names().length === 3, '三行扩展都渲染了');
@@ -44,7 +44,7 @@ ok(window.__note().includes('还没检查过更新'), '没有快照时页头说�
 ok(!window.__badges().some((b) => b.includes('有新版')), '没有快照时不显示更新徽标');
 ok(window.__badges()[2].includes('钉住') === false, '没有快照时也不标钉住（不知道 pinned）');
 
-// 2. 快照到了：TokenEconomizer 有新版，pi-smart-compact 钉住
+// 2. Snapshot arrives: TokenEconomizer has an update, pi-smart-compact is pinned
 window.__updates({ hasUpdate: false, installed: '1.7.0', latest: '1.7.0' }, [
   { source: 'npm:pi-web-access', name: 'pi-web-access', kind: 'npm', hasUpdate: false, pinned: false, installed: '0.48.0', latest: '0.48.0' },
   { source: 'git:github.com/microsoft/TokenEconomizer', name: 'TokenEconomizer', kind: 'git', hasUpdate: true, pinned: false, installed: '4a04fe4', latest: '747b801' },
@@ -56,10 +56,10 @@ ok(badges[1].includes('有新版 747b801'), '有新版的行带徽标和远端�
 ok(badges[2].includes('钉住，不检查更新'), '钉住的行写明不检查：' + badges[2]);
 ok(!badges[0].includes('有新版'), '最新的行不带更新徽标：' + badges[0]);
 
-// 3. 侧栏橙点：任一扩展有更新就亮
+// 3. Sidebar orange dot: lit when any extension has an update
 ok(window.__updDotHidden() === false, '有更新时侧栏橙点显示');
 
-// 4. 全部最新：橙点隐藏、徽标消失
+// 4. All current: dot hidden, badges gone
 window.__updates({ hasUpdate: false, installed: '1.7.0', latest: '1.7.0' }, [
   { source: 'npm:pi-web-access', name: 'pi-web-access', kind: 'npm', hasUpdate: false, pinned: false, installed: '0.48.0', latest: '0.48.0' },
   { source: 'git:github.com/microsoft/TokenEconomizer', name: 'TokenEconomizer', kind: 'git', hasUpdate: false, pinned: false, installed: '747b801', latest: '747b801' },

@@ -1,5 +1,6 @@
-// 代码块的复制按钮不能因为流式重建而一闪一闪：指针没动，重建后要立刻补回 hover 状态。
-// 另外用户正在这段正文里选字时，重建会把选区清掉，得先跳过。
+// The code-block copy button must not blink because streaming rebuilds the block: the pointer
+// has not moved, so the hover state must be restored right after the rebuild. Also, when the
+// user is selecting text in that block, a rebuild would wipe the selection, so skip it first.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
@@ -20,21 +21,21 @@ const block = host.querySelector('.code-block');
 const copy = host.querySelector('.code-copy');
 ok(Boolean(block) && Boolean(copy), '正文里渲染出了代码块和复制按钮');
 
-// 指针停在复制按钮上。
+// Pointer rests on the copy button.
 copy.dispatchEvent(new window.MouseEvent('mousemove', { bubbles: true, clientX: 12, clientY: 34 }));
 ok(block.classList.contains('is-hover'), '指针停在代码块上时标上 is-hover');
 
-// 模拟流式重建：innerHTML 整段换掉，旧节点连同 hover 一起没了。
+// Simulate a streaming rebuild: innerHTML replaced, the old node and its hover are gone.
 host.innerHTML = window.__markdown(source);
 const rebuilt = host.querySelector('.code-block');
 ok(!rebuilt.classList.contains('is-hover'), '重建出来的新节点没有 hover（这就是闪烁的原因）');
 
-// 重建之后按指针位置补回来。
+// Restore from the pointer position after the rebuild.
 document.elementFromPoint = () => rebuilt.querySelector('.code-copy');
 window.__refreshHover();
 ok(rebuilt.classList.contains('is-hover'), '补回之后按钮立刻可见，不再闪');
 
-// 指针移开：别的代码块不该继续挂着 is-hover。
+// Pointer moves away: other code blocks must not keep is-hover.
 const other = document.createElement('div');
 other.className = 'code-block';
 host.appendChild(other);
@@ -42,7 +43,7 @@ document.elementFromPoint = () => other;
 window.__refreshHover();
 ok(!rebuilt.classList.contains('is-hover') && other.classList.contains('is-hover'), 'hover 跟着指针走，只留一个');
 
-// 选区保护：选着字的时候不该重画这段正文。
+// Selection guard: do not redraw this text while text is selected.
 const md = host;
 const range = document.createRange();
 range.selectNodeContents(host.querySelector('pre'));
