@@ -1,10 +1,10 @@
-// 设置页里一张卡片画崩了，不能把后面的卡片一起带走。
-// 2026-11-23 出过一次：运行时卡片里引用错一个函数，结果它往后的设置全没了，界面也没提示。
+// One card failing to render in settings must not take the following cards with it.
+// 2026-11-23: the runtime card referenced a wrong function and every setting after it vanished, with no message.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
   window.__render = function () { renderPage('settings'); };
-  // 函数声明在脚本作用域里，改 window 上的同名属性没有用，得直接改这个绑定。
+  // The function is declared in script scope, so patching window does not help; the binding itself has to be replaced.
   window.__errors = [];
   console.error = function (...args) { window.__errors.push(args.join(' ')); };
   window.__break = function () { renderRuntimeCard = function () { throw new Error('故意画崩'); }; };
@@ -16,7 +16,7 @@ window.__render();
 ok(Boolean(document.getElementById('runtimeCard')), '正常时「运行时」卡片在');
 ok(document.body.textContent.includes('Seven Station Core'), '「连接」卡片也在');
 
-// 让运行时那张卡片抛异常，其它的照画。
+// Make the runtime card throw, the rest still renders.
 window.__break('renderRuntimeCard');
 window.__render();
 

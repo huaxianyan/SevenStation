@@ -1,4 +1,4 @@
-// 按了停止之后的提示：别再往上报「工作 8 小时 30 分」，那看着像没停。
+// Hint after stop is pressed: stop reporting "working 8h 30m", which looks like it did not stop.
 const { boot, checker } = require('./boot');
 
 const { window, document } = boot(`

@@ -1,5 +1,6 @@
-// 把两种过程区样式各渲染一份真实 DOM（走 app.js 的真实渲染路径），导出成静态页，
-// 供真浏览器截图对比。jsdom 不排版，所以这里只负责结构，样式交给 styles.css。
+// Render both work panel styles as real DOM (through the real render path in app.js) and export
+// static pages for screenshot comparison in a real browser. jsdom does no layout, so this only
+// handles structure; styles come from styles.css.
 const fs = require('node:fs');
 const path = require('node:path');
 const { boot } = require('./boot');
@@ -53,7 +54,7 @@ function render(flat) {
 
   window.__render(messages);
 
-  // 只取对话列，去掉侧栏等无关部分，截图更聚焦。
+  // Keep only the conversation column, drop the sidebar and the rest, so screenshots stay focused.
   const thread = document.getElementById('threadInner') || document.querySelector('.thread-inner');
   return thread ? thread.outerHTML : '';
 }

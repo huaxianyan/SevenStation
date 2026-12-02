@@ -1,4 +1,4 @@
-// 发完一句话，侧栏要回到顶部：刚发的对话被顶到最前，别让用户自己滚回去。
+// After sending, the sidebar must be back at the top: the new conversation jumps to the front and the user should not have to scroll.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`
@@ -43,12 +43,12 @@ const { ok, done } = checker();
 window.__seed();
 ok(window.__top_() === 500, '先让侧栏停在下面：' + window.__top_());
 
-// 1. 发一句话：侧栏立刻回到顶部
+// 1. Send: the sidebar is at the top at once
 window.__type('继续');
 ok(window.__top_() === 0, '发送后侧栏回到顶部：' + window.__top_());
 ok(window.__pending() === true, '记住了「这次要回顶」，等列表重建后再补一次');
 
-// 2. 列表回来（重建）后仍然是顶部，标记清掉
+// 2. After the list comes back (rebuilt) it is still at the top, and the marker is cleared
 window.__top = 380;
 window.__list([
   { id: 'c-t', title: '侧栏置顶', cwd: 'E:/Dev/SevenStation', updatedAt: Date.now() },
@@ -57,7 +57,7 @@ window.__list([
 ok(window.__top_() === 0, '列表重建后还在顶部：' + window.__top_());
 ok(window.__pending() === false, '标记用一次就清掉');
 
-// 3. 之后列表再刷新（比如别的设备发消息）不该抢用户的滚动位置
+// 3. Later refreshes (another device sent something) must not steal the user scroll position
 window.__top = 320;
 window.__list([
   { id: 'c-t', title: '侧栏置顶', cwd: 'E:/Dev/SevenStation', updatedAt: Date.now() },

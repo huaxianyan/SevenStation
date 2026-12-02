@@ -1,4 +1,4 @@
-// 附件跟着会话走：在 A 里贴的图，切到 B 不能跟着过去，更不能被当成 B 的消息发出去。
+// Attachments follow the conversation: an image pasted in A must not follow you to B, and must never be sent as B message.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
@@ -43,7 +43,7 @@ ok(app.attachments[0].name === 'a.png', '拿回来的是 A 自己那张');
 window.__open('c-B');
 ok(app.attachments[0].name === 'b.png', 'B 也还是自己那张');
 
-// 发出去之后两边都清空：切回来不该再冒出来。
+// Both are cleared after sending: switching back must not resurrect it.
 app.drafts.set('c-B', '一句话');
 app.attachmentDrafts.set('c-B', [{ dataUrl: 'data:image/png;base64,BBB', name: 'b2.png' }]);
 app.drafts.delete('c-B');

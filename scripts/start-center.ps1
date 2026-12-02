@@ -2,7 +2,7 @@
 
 #
 
-# 用法：
+# Usage:
 
 # pwsh -File scripts/start-center.ps1
 
@@ -66,13 +66,13 @@ $out = Join-Path $logDir "center.out.log"
 
 $err = Join-Path $logDir "center.err.log"
 
-# 工作目录必须是 exe 所在目录：静态页是相对它找 wwwroot 的。
+# Working directory must be the exe directory: static pages resolve wwwroot relative to it.
 $process = Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) -WindowStyle Hidden -PassThru `
     -RedirectStandardOutput $out -RedirectStandardError $err
 
 
 
-# 起来要几秒，等它真的在听再报成功。
+# It takes a few seconds to come up; report success only once it really listens.
 $port = 8787
 if ($env:SEVENSTATION_LISTEN) {
     $match = [regex]::Match($env:SEVENSTATION_LISTEN, ':(\d+)')

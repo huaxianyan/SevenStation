@@ -1,7 +1,6 @@
-// 展开样式里的思考块：默认正体 + 淡灰，斜体是设置里的开关（prefs.thinkItalic）。
-//
-// 大段中文斜体读着费劲，所以默认不用；但有人偏好斜体，所以留了开关。
-// jsdom 不算样式，这里直接读 styles.css 断言那几条声明，防止默认值被改回去。
+// Thinking in the flat style: upright + muted grey by default; italic is a setting (prefs.thinkItalic).
+// Long CJK runs in italic are tiring, so it is off by default; some readers prefer it, hence the switch.
+// jsdom does not compute styles, so this reads styles.css directly and asserts those declarations, to keep the defaults from being changed back.
 const fs = require('node:fs');
 const path = require('node:path');
 const { checker } = require('./boot');
@@ -11,7 +10,7 @@ const css = fs.readFileSync(
   'utf8',
 );
 
-// 取出 .st-flat-think 那条规则的全部声明
+// Take every declaration of the .st-flat-think rule
 function rule(selector) {
   const at = css.indexOf(selector + ' {');
   if (at < 0) return null;

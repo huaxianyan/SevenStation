@@ -1,4 +1,4 @@
-// 思考块：去掉斜体后，几档灰度各是什么观感。生成静态页供截图对比。
+// Thinking block: how each grey level looks now that italic is gone. Generates a static page for screenshot comparison.
 const fs = require('node:fs');
 const path = require('node:path');
 const { boot } = require('./boot');
@@ -58,7 +58,7 @@ function page(theme, extra) {
     line-height: 1.75;
     color: var(--text);
   }
-  /* 与 .st-flat-think 一致，只有颜色不同 */
+  /* Same as .st-flat-think, only the colour differs */
   .think-demo {
     margin: 0 0 0 24px;
     font-family: var(--font);
@@ -80,7 +80,7 @@ const out = path.join(__dirname, '..', '..', 'work', 'pr-panel');
 fs.writeFileSync(path.join(out, 'think-light.html'), page('light'), 'utf8');
 fs.writeFileSync(path.join(out, 'think-dark.html'), page('dark'), 'utf8');
 
-// 对照：现在的样子（斜体 + --text-dim）
+// Reference: the previous look (italic + --text-dim)
 fs.writeFileSync(
   path.join(out, 'think-before.html'),
   page('light', '.think-demo { font-style: italic; color: var(--text-dim); } .case h3 { display: none; } .case:not(:first-child) { display: none; }'),

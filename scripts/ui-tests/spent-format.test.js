@@ -1,4 +1,4 @@
-// 长跑的时间要能一眼读出来：30620 秒不是人看的东西。
+// A long run must be readable at a glance: 30620 seconds is not something a person reads.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`

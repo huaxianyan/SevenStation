@@ -1,5 +1,5 @@
-// 把 wwwroot 里的 appearance.js + app.js 塞进 jsdom，补上浏览器才有的几样东西。
-// 注意：jsdom 里每次 eval 各自一个作用域，所以三块必须拼成一次 eval。
+// Load appearance.js + app.js from wwwroot into jsdom and fill in the few browser features it needs.
+// Note: in jsdom every eval gets its own scope, so the three blocks must be concatenated into a single eval.
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');

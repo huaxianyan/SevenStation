@@ -1,4 +1,4 @@
-// 会话列表那一格时间：在跑就说「工作中」，其余自己会走。
+// The time cell in the conversation list: says "working" while running, otherwise it moves on its own.
 const { boot, checker } = require('./boot');
 
 const { window, document } = boot(`
@@ -24,7 +24,7 @@ ok(rows.length === 2, '两条会话：' + rows.length);
 ok(rows[0].working && rows[0].time === '工作中', '在跑的那条写「工作中」：' + rows[0].time);
 ok(rows[1].time === '12 分钟前', '没在跑的那条写时间：' + rows[1].time);
 
-// 把它改成更早的时间，模拟时间流逝；定时器只该动没在跑的那条
+// Move it to an earlier time to simulate the passage of time; the timer must only touch the one that is not running
 const timeNodes = [...document.querySelectorAll('.time[data-at]')];
 timeNodes[1].dataset.at = String(now - 45 * 60 * 1000);
 window.__tick();
@@ -32,7 +32,7 @@ rows = window.__timeTexts();
 ok(rows[1].time === '45 分钟前', '时间自己会走：' + rows[1].time);
 ok(rows[0].time === '工作中', '工作在跑的那条不被时间盖掉：' + rows[0].time);
 
-// 一轮结束：列表重画成没有 working 的样子
+// Turn over: the list is redrawn without working
 window.__list([
   { id: 'c-run', title: '正在跑', cwd: 'E:/Dev/SevenStation', updatedAt: Date.now(), working: false, status: 'ready' },
 ]);

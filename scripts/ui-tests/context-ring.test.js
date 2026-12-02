@@ -1,4 +1,4 @@
-// 输入框旁的上下文圆环：比例要画对，数字要读得出来（手机没有悬停，点一下也要有）。
+// The context ring next to the composer: the arc must be drawn to the right proportion and the number must be readable (phones have no hover, so a tap must show it too).
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
@@ -19,7 +19,7 @@ const ring = document.getElementById('ctxRing');
 const fill = document.getElementById('ctxRingFill');
 const length = 2 * Math.PI * 7.4; // 跟 circle 的 r=7.4 对应
 
-// 没有数据时两个都不显示。
+// No data: neither is shown.
 window.__session(null);
 window.__render();
 ok(ring.hidden, '没有用量数据时圆环不出现');
@@ -37,18 +37,18 @@ ok(ring.title.includes('18.5%') && ring.title.includes('185k/1000k'), '悬停提
 ok(ring.getAttribute('aria-label').includes('18.5%'), '读屏标签里也有数值');
 ok(document.getElementById('ctxUsage').textContent === '18.5% · 185k/1000k', '顶栏小字保留精确值');
 
-// 快到上限换色。
+// Near the limit: change colour.
 window.__session({ percent: 92, tokens: 920000, contextWindow: 1000000 });
 window.__render();
 ok(ring.dataset.level === 'high', '92% 时换成警示色');
 ok(Math.abs(Number(fill.style.strokeDashoffset) - length * 0.08) < 0.05, '92% 时只剩一小段空');
 
-// 超过 100% 别画出负长度。
+// Over 100% must not draw a negative length.
 window.__session({ percent: 130, tokens: 1300000, contextWindow: 1000000 });
 window.__render();
 ok(Number(fill.style.strokeDashoffset) === 0, '超过上限时按满圈画：' + fill.style.strokeDashoffset);
 
-// 点一下能读出数值（手机没有悬停）。
+// A tap reads out the value (phones have no hover).
 window.__session({ percent: 18.5, tokens: 185000, contextWindow: 1000000 });
 window.__render();
 ring.click();

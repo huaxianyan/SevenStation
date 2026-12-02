@@ -1,4 +1,4 @@
-// 草稿按会话隔离：在 A 里打的字切到 B 不能跟着走，更不能被当成本地发出去。
+// Drafts are isolated per conversation: text typed in A must not follow you to B, and must not be sent as B.
 const { boot, checker } = require('./boot');
 
 const { window } = boot(`

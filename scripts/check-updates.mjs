@@ -1,9 +1,9 @@
-// 直接问一个跑着的 Seven Station Core「Pi 和扩展有没有新版」。
+// Ask a running Core directly whether Pi and its extensions have updates.
 //
-// 用法：node scripts/check-updates.mjs --port 8899 --token <令牌>
-//   --port   非 8787 的临时实例端口（别问正在服务用户的那一个）
-//   --token  该实例 core home 里 token.txt 的内容
-// 只读：发 check_updates 拿一条 updates 消息就退出，不改任何东西。
+// Usage: node scripts/check-updates.mjs --port 8899 --token <token>
+//   --port   port of a temporary instance, not 8787 (never ask the one serving the user)
+//   --token  contents of token.txt in that instance core home
+// Read-only: sends check_updates, waits for one updates message and exits; changes nothing.
 
 
 import { createRequire } from 'node:module';

@@ -1,9 +1,9 @@
 ﻿# 登录时自动把 Seven Station Core 拉起来（Windows 计划任务，不弹窗口）。
 #
-# 用法：
-# pwsh -File scripts/install-autostart.ps1 # 安装
-# pwsh -File scripts/install-autostart.ps1 -Remove # 卸载
-# pwsh -File scripts/install-autostart.ps1 -Status # 看现在装没装
+# Usage:
+# pwsh -File scripts/install-autostart.ps1          # install
+# pwsh -File scripts/install-autostart.ps1 -Remove  # uninstall
+# pwsh -File scripts/install-autostart.ps1 -Status  # show whether it is installed
 param(
     [switch]$Remove,
     [switch]$Status,

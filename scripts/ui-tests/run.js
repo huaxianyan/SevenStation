@@ -1,4 +1,4 @@
-// 依次跑所有检查脚本，任何一个失败就非零退出。
+// Run every check script in order; exit non-zero on the first failure.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
