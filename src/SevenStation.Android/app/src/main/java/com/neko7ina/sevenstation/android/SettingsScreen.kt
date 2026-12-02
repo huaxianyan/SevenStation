@@ -1,64 +1,40 @@
 package com.neko7ina.sevenstation.android
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-
-/** Palette colours pulled from the page, so the native screen sits in the same theme as the thread. */
-private data class SettingsColors(
-    val bg: Color,
-    val fg: Color,
-    val muted: Color,
-    val border: Color,
-    val card: Color,
-    val active: Color,
-) {
-    companion object {
-        fun of(state: HeaderState) = SettingsColors(
-            bg = parseColor(state.bg, Color(0xFFF7F7F9)),
-            fg = parseColor(state.fg, Color(0xFF1A1A1D)),
-            muted = parseColor(state.muted, Color(0xFF6B6C72)),
-            border = parseColor(state.border, Color(0xFFE9E9EE)),
-            card = parseColor(state.card, Color(0xFFFFFFFF)),
-            active = parseColor(state.active, Color(0xFFECECEF)),
-        )
-    }
-}
 
 private val THEME_OPTIONS = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")
 private val PALETTE_OPTIONS = listOf(
@@ -75,10 +51,10 @@ private val FONT_REGIONS = listOf(
 )
 
 /**
- * Fully native settings for the phone. Theme, palette and font size belong to this device, so
- * they live in [AppearanceStore]; connection and agent details are read-only copies of what the
- * page already knows.
+ * Native settings, built from plain Material 3 components: this screen is its own surface and
+ * takes its colours from the dynamic scheme, not from the page behind it.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     appearance: Appearance,
@@ -88,161 +64,162 @@ fun SettingsScreen(
     onTunnelChange: (TunnelConfig) -> Unit,
     onClose: () -> Unit,
 ) {
-    val c = SettingsColors.of(info)
-
-    Surface(color = c.bg, modifier = Modifier.fillMaxSize()) {
-        // The surface covers the status bar strip; only the content avoids it.
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("设置") },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding(),
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(start = 4.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = c.fg)
-                }
-                Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = c.fg,
-                )
-            }
-            HorizontalDivider(color = c.border)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                CardBox("外观", null, c) {
-                    Text("主题", style = MaterialTheme.typography.labelMedium, color = c.muted)
-                    Pills(THEME_OPTIONS, appearance.theme, c) { onChange(appearance.copy(theme = it)) }
-
-                    Text("配色", style = MaterialTheme.typography.labelMedium, color = c.muted)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PALETTE_OPTIONS.forEach { (id, name, dot) ->
-                            val on = id == appearance.palette
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (on) c.active else Color.Transparent,
-                                border = if (on) null else BorderStroke(1.dp, c.border),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clickable { onChange(appearance.copy(palette = id)) },
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(14.dp)
-                                            .clip(CircleShape)
-                                            .background(parseColor(dot, c.muted)),
-                                    )
-                                    Text(
-                                        text = name,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (on) c.fg else c.muted,
-                                    )
-                                }
-                            }
-                        }
+            Group("外观") {
+                Label("主题")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    THEME_OPTIONS.forEach { (id, name) ->
+                        FilterChip(
+                            selected = appearance.theme == id,
+                            onClick = { onChange(appearance.copy(theme = id)) },
+                            label = { Text(name) },
+                        )
                     }
                 }
 
-                CardBox("字体大小", "只影响这台设备上的显示", c) {
-                    FONT_REGIONS.forEach { (id, name, hint) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(name, style = MaterialTheme.typography.bodyMedium, color = c.fg)
-                            Text(hint, style = MaterialTheme.typography.labelSmall, color = c.muted)
-                        }
-                        Pills(FONT_OPTIONS, appearance.fontOf(id), c) { onChange(appearance.withFont(id, it)) }
-                    }
-                }
-
-                CardBox("连接", null, c) {
-                    KvRow("地址", info.address.ifEmpty { "—" }, c)
-                    KvRow("版本", info.coreVersion.ifEmpty { "未知" }, c)
-                }
-
-                CardBox("Agent", null, c) {
-                    KvRow("状态", info.agent.ifEmpty { "还没连上 Seven Station Core" }, c)
-                }
-
-                CardBox("最近工作区", null, c) {
-                    if (info.workspaces.isEmpty()) {
-                        Text("还没有用过工作区", style = MaterialTheme.typography.bodySmall, color = c.muted)
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            info.workspaces.forEach { dir ->
-                                Text(
-                                    text = dir,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = c.fg,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                Label("配色")
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PALETTE_OPTIONS.forEach { (id, name, dot) ->
+                        FilterChip(
+                            selected = appearance.palette == id,
+                            onClick = { onChange(appearance.copy(palette = id)) },
+                            label = { Text(name) },
+                            leadingIcon = {
+                                Box(
+                                    modifier = Modifier
+                                        .size(14.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            parseColor(dot, MaterialTheme.colorScheme.onSurfaceVariant),
+                                        ),
                                 )
-                            }
-                        }
+                            },
+                        )
                     }
                 }
+            }
 
-                CardBox("高级设置", "开着才生效，关掉完全不用", c) {
+            Group("字体大小") {
+                FONT_REGIONS.forEach { (id, name, hint) ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "回家通道（EasyTier）",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = c.fg,
-                            )
-                            Text(
-                                text = "局域网连不上时才启用，不接管系统流量",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.muted,
-                            )
-                        }
-                        Switch(
-                            checked = tunnel.enabled,
-                            onCheckedChange = { onTunnelChange(tunnel.copy(enabled = it)) },
-                            colors = SwitchDefaults.colors(checkedTrackColor = c.fg),
+                        Text(name, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = hint,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-
-                    if (tunnel.enabled) {
-                        TunnelField("网络名", tunnel.network, c) { onTunnelChange(tunnel.copy(network = it)) }
-                        TunnelField("网络密钥", tunnel.secret, c, password = true) {
-                            onTunnelChange(tunnel.copy(secret = it))
-                        }
-                        TunnelField("Core 虚拟地址", tunnel.host, c, hint = "10.126.126.1:8787") {
-                            onTunnelChange(tunnel.copy(host = it))
-                        }
-                        TunnelField("中继 / 对端（可空）", tunnel.relay, c, hint = "tcp://主机:11010") {
-                            onTunnelChange(tunnel.copy(relay = it))
-                        }
-                        if (!tunnel.usable) {
-                            Text(
-                                text = "填完网络名、密钥与 Core 虚拟地址后才会启用",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = c.muted,
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FONT_OPTIONS.forEach { (step, label) ->
+                            FilterChip(
+                                selected = appearance.fontOf(id) == step,
+                                onClick = { onChange(appearance.withFont(id, step)) },
+                                label = { Text(label) },
                             )
                         }
+                    }
+                }
+            }
+
+            Group("连接") {
+                KvRow("地址", info.address.ifEmpty { "—" })
+                KvRow("版本", info.coreVersion.ifEmpty { "未知" })
+            }
+
+            Group("Agent") {
+                KvRow("状态", info.agent.ifEmpty { "还没连上 Seven Station Core" })
+            }
+
+            Group("最近工作区") {
+                if (info.workspaces.isEmpty()) {
+                    Text(
+                        text = "还没有用过工作区",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    info.workspaces.forEach { dir ->
+                        Text(
+                            text = dir,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            Group("高级设置") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("回家通道（EasyTier）", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            text = "局域网连不上时才启用",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = tunnel.enabled,
+                        onCheckedChange = { onTunnelChange(tunnel.copy(enabled = it)) },
+                    )
+                }
+
+                if (tunnel.enabled) {
+                    TunnelField("网络名", tunnel.network) {
+                        onTunnelChange(tunnel.copy(network = it))
+                    }
+                    TunnelField("网络密钥", tunnel.secret, password = true) {
+                        onTunnelChange(tunnel.copy(secret = it))
+                    }
+                    TunnelField("Core 虚拟地址", tunnel.host, placeholder = "10.126.126.1:8787") {
+                        onTunnelChange(tunnel.copy(host = it))
+                    }
+                    TunnelField("中继 / 对端", tunnel.relay, placeholder = "tcp://主机:11010，可空") {
+                        onTunnelChange(tunnel.copy(relay = it))
+                    }
+                    if (!tunnel.usable) {
+                        Text(
+                            text = "填完网络名、密钥与 Core 虚拟地址后才会启用",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -263,112 +240,71 @@ private fun Appearance.withFont(region: String, step: String): Appearance = when
 }
 
 @Composable
+private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            content()
+        }
+    }
+}
+
+@Composable
+private fun Label(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun KvRow(key: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = key,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(text = value, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
 private fun TunnelField(
     label: String,
     value: String,
-    c: SettingsColors,
     password: Boolean = false,
-    hint: String = "",
+    placeholder: String = "",
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         singleLine = true,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        label = { Text(label) },
         placeholder = {
-            if (hint.isNotEmpty()) {
-                Text(hint, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            if (placeholder.isNotEmpty()) {
+                Text(placeholder, style = MaterialTheme.typography.bodySmall)
             }
         },
-        textStyle = MaterialTheme.typography.bodyMedium,
-        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        colors = OutlinedTextFieldDefaults.colors(
-            focusedTextColor = c.fg,
-            unfocusedTextColor = c.fg,
-            focusedBorderColor = c.muted,
-            unfocusedBorderColor = c.border,
-            focusedLabelColor = c.muted,
-            unfocusedLabelColor = c.muted,
-            cursorColor = c.fg,
-        ),
+        visualTransformation = if (password) {
+            PasswordVisualTransformation()
+        } else {
+            androidx.compose.ui.text.input.VisualTransformation.None
+        },
         modifier = Modifier.fillMaxWidth(),
     )
-}
-
-@Composable
-private fun CardBox(
-    title: String,
-    subtitle: String?,
-    c: SettingsColors,
-    content: @Composable () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(c.card)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = c.fg)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = c.muted)
-            }
-        }
-        content()
-    }
-}
-
-@Composable
-private fun Pills(
-    options: List<Pair<String, String>>,
-    selected: String,
-    c: SettingsColors,
-    onPick: (String) -> Unit,
-) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        options.forEach { (id, name) ->
-            val on = id == selected
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = if (on) c.active else Color.Transparent,
-                border = if (on) null else BorderStroke(1.dp, c.border),
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onPick(id) },
-            ) {
-                Box(
-                    modifier = Modifier.padding(vertical = 9.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = name,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (on) c.fg else c.muted,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun KvRow(key: String, value: String, c: SettingsColors) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(key, style = MaterialTheme.typography.bodyMedium, color = c.muted)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 12.dp),
-        )
-    }
 }

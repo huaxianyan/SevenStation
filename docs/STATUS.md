@@ -1,5 +1,18 @@
 # 进度
 
+## STATUS-131：设置页改成纯 Material 3（2026-12-02）
+
+之前那版是「照页面的纸白色自己画卡片和分段条」，看着像 M3 但不是。改成完全按 M3 搭：
+
+- `Scaffold` + `TopAppBar`，分组用 `Card`（`surfaceContainer`），主题与字号用 `FilterChip`，
+  开关用 `Switch`，输入用 `OutlinedTextField`，颜色一律取 `MaterialTheme.colorScheme`（动态取色）。
+- 设置页**不再取页面的调色板**：它是独立界面，有自己的 M3 身份。顶栏仍跟页面走（那是在页面之上的一层）。
+- 深浅跟随 app 的「主题」设置（`system/light/dark`），不是只看系统——否则选「浅色」时页面浅了、设置页还深。
+
+**踩到一个坑**：`SingleChoiceSegmentedButtonRow` + `SegmentedButton`（M3 1.5.0）**点了没反应**，
+同样的点击在 `FilterChip` 上正常。原因没查到底（试过 `icon = {}`、`Modifier.weight(1f)`、默认 icon 都不行），
+先按「能用优先」换成 `FilterChip`——同为 M3 组件，视觉一致。
+
 ## STATUS-130：设置页的「高级设置」与 Core 的探活接口（2026-12-02）
 
 **设置页**：底部新增「高级设置」卡片，目前只有一项「回家通道（EasyTier）」，默认关闭。打开后出现

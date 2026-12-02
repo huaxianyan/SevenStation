@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.isSystemInDarkTheme
 import org.json.JSONObject
 
 /**
@@ -254,25 +255,34 @@ fun WebScreen(
         }
 
         if (settingsOpen) {
-            SettingsScreen(
-                appearance = appearance,
-                tunnel = tunnel,
-                info = header,
-                onChange = { updated ->
-                    appearance = updated
-                    appearanceStore.value = updated
-                    val literal = JSONObject.quote(updated.toJson())
-                    webView?.evaluateJavascript(
-                        "window.__SSApplyAppearance && window.__SSApplyAppearance($literal)",
-                        null,
-                    )
-                },
-                onTunnelChange = { updated ->
-                    tunnel = updated
-                    tunnelStore.value = updated
-                },
-                onClose = { settingsOpen = false },
-            )
+            // The page follows the app's own theme setting, so the native screen has to as well;
+            // otherwise picking "浅色" lightens the thread while settings stays dark.
+            val settingsDark = when (appearance.theme) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
+            }
+            SevenStationTheme(darkTheme = settingsDark) {
+                SettingsScreen(
+                    appearance = appearance,
+                    tunnel = tunnel,
+                    info = header,
+                    onChange = { updated ->
+                        appearance = updated
+                        appearanceStore.value = updated
+                        val literal = JSONObject.quote(updated.toJson())
+                        webView?.evaluateJavascript(
+                            "window.__SSApplyAppearance && window.__SSApplyAppearance($literal)",
+                            null,
+                        )
+                    },
+                    onTunnelChange = { updated ->
+                        tunnel = updated
+                        tunnelStore.value = updated
+                    },
+                    onClose = { settingsOpen = false },
+                )
+            }
         }
     }
 }
