@@ -9,16 +9,20 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Agents;
 
 /// <summary>
-/// Pi 自己与已装扩展有没有新版。
+/// <summary>
+/// Whether Pi itself and the installed extensions have a newer version.
 ///
-/// 判定照搬 Pi 的 <c>PackageManager.checkForAvailableUpdates()</c>（core/package-manager.js）：
-/// 钉住的一律跳过（npm 写了精确版本或范围、git 带了任何 ref），npm 比 semver，
-/// git 拿本地上游分支跟 <c>ls-remote</c> 比，任何一步出错都当「没有更新」——查不到不该在界面上惊动人。
-/// 只查不装：怎么升是另一件事。
+/// The rule mirrors Pi <c>PackageManager.checkForAvailableUpdates()</c>
+/// (core/package-manager.js): pinned entries are skipped (npm with an exact version or
+/// range, git with any ref), npm compares semver, git compares the local upstream branch
+/// against <c>ls-remote</c>. Any step failing counts as "no update": a failed check must
+/// not raise an alarm in the UI.
+/// Check only, never install: upgrading is a separate concern.
+/// </summary>
 /// </summary>
 public sealed class PiUpdates
 {
-    /// <summary>手动点「检查更新」时，缓存最多留这么久（自动的节奏是 6 小时）。</summary>
+    /// <summary>How long a cached result may be reused after a manual "check for updates" (the automatic cadence is 6 hours).</summary>
     private static readonly TimeSpan ManualTtl = TimeSpan.FromMinutes(10);
 
     private static readonly HttpClient Http = new()
@@ -39,7 +43,7 @@ public sealed class PiUpdates
         _home = home;
     }
 
-    /// <summary>上次查到的结果（没查过就只回一个 checking 标记）。给新连上的客户端补一条。</summary>
+    /// <summary>Result of the last check (a bare "checking" marker if there was none yet), replayed for clients that just connected.</summary>
     public JsonObject Current()
     {
         lock (_lock)
@@ -53,7 +57,7 @@ public sealed class PiUpdates
         }
     }
 
-    /// <summary>查一次。并发调用共用同一次结果，不会同时打好几个网络。</summary>
+    /// <summary>Run one check. Concurrent callers share a single result instead of starting several network calls.</summary>
     public async Task<JsonObject> CheckAsync(bool force)
     {
         if (!force)
@@ -69,7 +73,7 @@ public sealed class PiUpdates
 
         if (!await _gate.WaitAsync(0).ConfigureAwait(false))
         {
-            // 已经有人在查了，等它出结果就行。
+            // Someone is already checking; wait for their result.
             await _gate.WaitAsync().ConfigureAwait(false);
             _gate.Release();
             return Current();
@@ -102,8 +106,8 @@ public sealed class PiUpdates
                 _checking = false;
             }
 
-            // 自动检查成功时是静默的：界面没提醒就无法区分「真的没更新」和「根本没查到」。
-            // 每次落一行结果，排查「为什么没提示」先看这里。
+            // The automatic check is silent on success, so the UI cannot tell "really no update" from
+            // "never checked". Write one line per result: that is where "why no notification" starts.
             var outdated = (snapshot["packages"] as JsonArray)?.OfType<JsonObject>()
                 .Where(entry => entry["hasUpdate"]?.GetValue<bool>() == true)
                 .Select(entry => entry["name"]?.GetValue<string>())
@@ -130,7 +134,7 @@ public sealed class PiUpdates
         }
     }
 
-    // ── Pi 自己 ────────────────────────────────────────────────────────────
+    // ---- Pi itself ------------------------------------------------------
 
     private static async Task<JsonObject> CheckPiAsync(string agent)
     {
@@ -147,7 +151,7 @@ public sealed class PiUpdates
             ["error"] = string.Empty,
         };
 
-        // 不是 npm 装的（比如从源码跑、或装在别处）就没有「最新版」可比。
+        // Not installed from npm (running from source, or installed elsewhere): there is no "latest" to compare against.
         if (installed.Length == 0 || package.Length == 0)
         {
             return entry;
@@ -168,8 +172,9 @@ public sealed class PiUpdates
     }
 
     /// <summary>
-    /// 装着的 Pi 是哪个 npm 包：install/releases/&lt;版本&gt;/package.json 的 dependencies 里那一个。
-    /// 不写死名字——上游改包名的时候这里不用跟着改。
+    /// Which npm package the installed Pi came from: the one in dependencies of
+    /// install/releases/<version>/package.json. Not hard-coded: an upstream rename does not
+    /// need a change here.
     /// </summary>
     private static string ReadInstalledPackage(string agent)
     {
@@ -194,13 +199,13 @@ public sealed class PiUpdates
         }
         catch (Exception)
         {
-            // 读不出来就当没装。
+            // Unreadable counts as not installed.
         }
 
         return string.Empty;
     }
 
-    /// <summary>版本号以装好的包自己报的为准，install/current-version 只是兜底。</summary>
+    /// <summary>The version comes from the installed package itself; install/current-version is only a fallback.</summary>
     private static string ReadInstalledPiVersion(string agent, string package)
     {
         if (package.Length > 0)
@@ -216,7 +221,6 @@ public sealed class PiUpdates
         return ReadInstalledPi(agent);
     }
 
-    /// <summary>装着的 Pi 版本号：install/current-version 里那行。</summary>
     private static string ReadInstalledPi(string agent)
     {
         try
@@ -233,13 +237,13 @@ public sealed class PiUpdates
         }
         catch (Exception)
         {
-            // 读不出来就当没有版本号。
+            // Unreadable means no version.
         }
 
         return string.Empty;
     }
 
-    // ── 扩展 ──────────────────────────────────────────────────────────────
+    // ---- Extensions ------------------------------------------------------
 
     private async Task<JsonArray> CheckPackagesAsync(string agent)
     {
@@ -287,7 +291,7 @@ public sealed class PiUpdates
                         entry["pinned"] = SourceHasVersion(source);
                         if (Directory.Exists(Path.Combine(directory, ".git")))
                         {
-                            // 钉住的也报装的是哪个提交，只是不去比远程。
+                            // Pinned entries still report which commit is installed, they just do not compare against the remote.
                             await CheckGitAsync(directory, entry, entry["pinned"]!.GetValue<bool>())
                                 .ConfigureAwait(false);
                         }
@@ -311,7 +315,7 @@ public sealed class PiUpdates
         var head = (await GitAsync(directory, "rev-parse HEAD").ConfigureAwait(false)).Trim();
         entry["installed"] = head.Length > 7 ? head[..7] : head;
 
-        // 钉住的不比远程；没设上游分支的也不比——不知道跟谁比。
+        // Pinned entries do not compare against the remote; neither do those with no upstream branch (nothing to compare with).
         if (pinned || head.Length == 0)
         {
             return;
@@ -331,7 +335,7 @@ public sealed class PiUpdates
             return;
         }
 
-        // ls-remote 回的是「提交<TAB>引用」；按空白切，别只认空格，否则会把整行当成哈希。
+        // ls-remote returns "commit<TAB>ref"; split on any whitespace, otherwise the whole line is taken as the hash.
         var remoteLine = (await GitAsync(directory, $"ls-remote {remote} refs/heads/{branch}").ConfigureAwait(false)).Trim();
         var remoteHead = remoteLine.Split(new[] { ' ', '	' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? string.Empty;
 
@@ -342,7 +346,7 @@ public sealed class PiUpdates
         }
     }
 
-    /// <summary>settings.json 里声明的扩展包（只认用户级配置，跟 Pi 的装法一致）。</summary>
+    /// <summary>Extension packages declared in settings.json (user-level config only, matching how Pi installs them).</summary>
     private static List<string> DeclaredPackages(string agent)
     {
         var list = new List<string>();
@@ -367,7 +371,7 @@ public sealed class PiUpdates
         }
         catch (Exception)
         {
-            // 配置读不出来就当没装扩展。
+            // Unreadable config counts as no extensions.
         }
 
         return list;
@@ -396,8 +400,8 @@ public sealed class PiUpdates
     }
 
     /// <summary>
-    /// npm 名字里可能带范围（<c>@scope/pkg@^1.2.3</c>），取到版本前那截。
-    /// 作用域名的 @ 在开头，靠「@ 在最后一个 / 之后」把两种 @ 分开。
+    /// An npm name may carry a range (<c>@scope/pkg@^1.2.3</c>); take the part before the
+    /// version. The @ of a scope is at the start, so "@ after the last /" separates the two.
     /// </summary>
     private static string BareName(string text)
     {
@@ -405,7 +409,7 @@ public sealed class PiUpdates
         return at > text.LastIndexOf('/') ? text[..at] : text;
     }
 
-    /// <summary>源里写死了版本或 ref 就是钉住的，Pi 自己也不查这种。</summary>
+    /// <summary>A version or ref written into the source is pinned; Pi does not check those either.</summary>
     private static bool SourceHasVersion(string source)
     {
         var text = source.Contains(':') ? source[(source.IndexOf(':') + 1)..] : source;
@@ -413,7 +417,7 @@ public sealed class PiUpdates
         return text.IndexOf('@', text.StartsWith('@') ? 1 : 0) > 0;
     }
 
-    // ── 外面的世界 ─────────────────────────────────────────────────────────
+    // ---- The outside world ----------------------------------------------
 
     private static async Task<string> LatestNpmAsync(string name)
     {
@@ -464,14 +468,14 @@ public sealed class PiUpdates
         }
         catch (Exception)
         {
-            // 版本号读不出来就空着。
+            // No version read means empty.
         }
 
         return string.Empty;
     }
 
     /// <summary>
-    /// 比版本号。只认同一种形状：数字三段加可选的 -预发布，比 Pi 那边用 semver 的场合够用。
+    /// Compare versions. Only one shape is recognised: three numeric segments plus an optional -prerelease, enough for the places Pi uses semver.
     /// </summary>
     internal static int CompareVersions(string left, string right)
     {
@@ -488,7 +492,7 @@ public sealed class PiUpdates
             }
         }
 
-        // 不带预发布标记的更新（1.0.0 > 1.0.0-beta.1）。
+        // An update without the prerelease marker (1.0.0 > 1.0.0-beta.1).
         if (leftPre.Length == 0 && rightPre.Length > 0)
         {
             return 1;
@@ -513,7 +517,7 @@ public sealed class PiUpdates
         var dash = text.IndexOf('-');
         var pre = dash >= 0 ? text[(dash + 1)..] : string.Empty;
         var core = dash >= 0 ? text[..dash] : text;
-        // 去掉构建元数据（1.2.3+abc）。
+        // Drop build metadata (1.2.3+abc).
         var plus = core.IndexOf('+');
         if (plus >= 0)
         {

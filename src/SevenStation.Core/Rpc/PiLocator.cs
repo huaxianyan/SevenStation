@@ -7,21 +7,23 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Rpc;
 
 /// <summary>
-/// 定位本机已安装的 Pi。不打包自己的 Pi，只用 ~/.pi/agent 下那一份。
-/// Windows 上 ~/.pi/agent/bin/pi.cmd 与 sh 脚本都不能被 CreateProcess 直接执行，
-/// 所以统一走 node + pi-launcher.js，由 launcher 自己解析当前版本目录。
+/// Locate the Pi installed on this machine. We do not ship our own Pi; the copy under
+/// ~/.pi/agent is used.
+/// On Windows neither ~/.pi/agent/bin/pi.cmd nor the sh script can be started directly by
+/// CreateProcess, so everything goes through node + pi-launcher.js, which resolves the
+/// current version directory itself.
 /// </summary>
 public static class PiLocator
 {
-    /// <summary>配置里记下的 Pi 目录；没配过就是空串，<see cref="EnsureInstalled"/> 会给出提示。</summary>
     public static string AgentDirectory => CoreSettings.Current.Agent(AgentRegistry.PiId)?.Directory ?? string.Empty;
 
     /// <summary>
-    /// 要喂给 node 的那个入口。Pi 有两种装法：
-    /// 一种是官方安装包，落在 <c>~/.pi/agent</c>，入口是 <c>bin/pi-launcher.js</c>；
-    /// 另一种是 npm 装到 <c>%LOCALAPPDATA%\pi-node\current</c> 这种地方，入口在
-    /// <c>node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js</c>（见它的 package.json 的 bin）。
-    /// 两种都得认，不然人家明明装了也会被判成「没有 Pi」。
+    /// The entry point fed to node. Pi has two install layouts:
+    /// the official installer puts it under <c>~/.pi/agent</c> with <c>bin/pi-launcher.js</c>;
+    /// npm installs it somewhere like <c>%LOCALAPPDATA%\pi-node\current</c> with the entry at
+    /// <c>node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js</c> (see the bin field
+    /// of its package.json).
+    /// Both must be recognised, otherwise a perfectly good install is reported as "no Pi".
     /// </summary>
     public static string LauncherPath => ResolveLaunchScript(AgentDirectory) ?? string.Empty;
 
@@ -41,7 +43,7 @@ public static class PiLocator
         return ResolveNpmEntry(Path.Combine(directory, "node_modules", "@earendil-works", "pi-coding-agent"));
     }
 
-    /// <summary>npm 布局的入口：先看包里的 package.json 怎么说，读不到再按已知路径兜底。</summary>
+    /// <summary>Entry point of the npm layout: follow the package package.json first, fall back to the known path.</summary>
     private static string? ResolveNpmEntry(string package)
     {
         var manifest = Path.Combine(package, "package.json");
@@ -65,7 +67,7 @@ public static class PiLocator
             }
             catch (Exception)
             {
-                // package.json 坏了就按下面的固定路径试。
+                // A broken package.json: try the fixed path below.
             }
         }
 
@@ -78,22 +80,21 @@ public static class PiLocator
         return null;
     }
 
-    /// <summary>这个目录是不是一份能跑的 Pi（两种布局都认）。</summary>
     public static bool IsPiDirectory(string? directory) => ResolveLaunchScript(directory) is not null;
 
 
     /// <summary>
-    /// 这份 Pi 认不认 <c>--append-system-prompt</c>。老版本遇到不认识的参数会直接报错退出，
-    /// 所以先问一次 <c>--help</c>；结果缓存，一个进程只问一次。
+    /// Whether this Pi accepts <c>--append-system-prompt</c>. Older versions exit with an error
+    /// on unknown arguments, so ask <c>--help</c> once first; the result is cached per process.
     /// </summary>
     public static bool SupportsAppendSystemPrompt => HelpText.Value.Contains("--append-system-prompt", StringComparison.Ordinal);
 
-    /// <summary>认不认 <c>-e/--extension</c>：每轮的界面纪律扩展靠它加载。</summary>
+    /// <summary>Whether <c>-e/--extension</c> is accepted: the per-turn discipline extension depends on it.</summary>
     public static bool SupportsExtensionFlag => HelpText.Value.Contains("--extension", StringComparison.Ordinal);
 
     private static readonly Lazy<string> HelpText = new(ProbeHelp);
 
-    /// <summary>跑一次 <c>pi --help</c> 并把原文留住；首次访问时写一条日志，排「规则没生效」先看它。</summary>
+    /// <summary>Run <c>pi --help</c> once and keep the raw text; a log line is written on first access, which is where "the rules did not apply" starts.</summary>
     private static string ProbeHelp()
     {
         var text = ReadHelp();
@@ -134,7 +135,7 @@ public static class PiLocator
         }
     }
 
-    /// <summary>Node 解释器。优先环境变量覆盖，其次 PATH 上的 node，最后是 Pi 自带的 node 副本。</summary>
+    /// <summary>Node interpreter: environment override first, then node from PATH, then the copy bundled with Pi.</summary>
     public static string ResolveNode()
     {
         var configured = CoreSettings.Current.Agent(AgentRegistry.PiId)?.Node;
@@ -149,7 +150,7 @@ public static class PiLocator
             return overridePath;
         }
 
-        // npm 装法里 node 就在 Pi 目录旁边，服务账户的 LOCALAPPDATA 里没有它。
+        // The npm layout keeps node next to Pi; the service account LOCALAPPDATA has no such thing.
         if (!string.IsNullOrEmpty(AgentDirectory))
         {
             var beside = Path.Combine(AgentDirectory, "node.exe");
@@ -164,15 +165,15 @@ public static class PiLocator
             return managed;
         }
 
-        // PATH 上的 node：交给系统解析，找不到时 Start 会抛异常并由调用方报给界面。
         return "node";
     }
 
 
     /// <summary>
-    /// Pi 的会话目录。两种装法落点不同：
-    /// 官方安装包在 &lt;家&gt;\.pi\agent\sessions（也就是 agent 目录下的 sessions），
-    /// npm 装在 &lt;家&gt;\.pi\sessions。挑存在的那个，都没有就按 agent 目录的布局给一个。
+    /// Pi session directory. The two layouts differ:
+    /// the official installer uses &lt;home&gt;\.pi\agent\sessions (sessions under the agent
+    /// directory), npm uses &lt;home&gt;\.pi\sessions. Pick the one that exists; if neither does,
+    /// answer with the agent layout.
     /// </summary>
     public static string SessionsDirectory()
     {
@@ -216,8 +217,9 @@ public static class PiLocator
     }
 
     /// <summary>
-    /// 当前生效的 Pi 版本（<c>install\current-version</c> 的内容）。npm 那种装法没有这个文件，
-    /// 读不到就返回空串——调用方据此跳过「版本对不上就重起」的检查。
+    /// The Pi version in effect (contents of <c>install\current-version</c>). The npm layout has
+    /// no such file, so an empty string is returned and callers skip the "restart when the
+    /// version does not match" check.
     /// </summary>
     public static string CurrentVersion()
     {
