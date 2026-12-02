@@ -1,11 +1,13 @@
 package com.neko7ina.sevenstation.android
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,23 +18,36 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -51,8 +66,27 @@ private val FONT_REGIONS = listOf(
 )
 
 /**
- * Native settings, built from plain Material 3 components: this screen is its own surface and
- * takes its colours from the dynamic scheme, not from the page behind it.
+ * Means "connected" rather than decorating anything, so it stays out of the dynamic scheme: the
+ * user has to be able to recognise the state whatever the wallpaper seed produces.
+ */
+private val StateConnected = Color(0xFF4FA879)
+
+private const val REPO_URL = "https://github.com/huaxianyan/SevenStation"
+private const val PI_URL = "https://github.com/earendil-works"
+private const val EASYTIER_URL = "https://github.com/EasyTier/EasyTier"
+
+private enum class Page { Root, Font, Tunnel, Status, About }
+
+private sealed interface Sheet {
+    data object Theme : Sheet
+    data object Palette : Sheet
+    data class Font(val region: String) : Sheet
+}
+
+/**
+ * Settings follow the usual Android shape: a short list of rows, each showing its current value,
+ * opening either a sheet (theme, palette, font) or a page of its own (tunnel, status, about).
+ * Read-only details live on their own pages instead of being spread across the root list.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +98,78 @@ fun SettingsScreen(
     onTunnelChange: (TunnelConfig) -> Unit,
     onClose: () -> Unit,
 ) {
+    var page by remember { mutableStateOf(Page.Root) }
+    var sheet by remember { mutableStateOf<Sheet?>(null) }
+
+    // Inner pages consume back first; at the root the host's handler closes settings.
+    BackHandler(enabled = page != Page.Root) { page = Page.Root }
+
+    when (page) {
+        Page.Root -> RootPage(
+            appearance = appearance,
+            tunnel = tunnel,
+            info = info,
+            onTunnelChange = onTunnelChange,
+            onOpen = { page = it },
+            onSheet = { sheet = it },
+            onClose = onClose,
+        )
+        Page.Font -> FontPage(appearance, onChange) { page = Page.Root }
+        Page.Tunnel -> TunnelPage(tunnel, onTunnelChange) { page = Page.Root }
+        Page.Status -> StatusPage(info) { page = Page.Root }
+        Page.About -> AboutPage { page = Page.Root }
+    }
+
+    sheet?.let { open ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { sheet = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            when (open) {
+                Sheet.Theme -> PickerSheet(
+                    title = "主题",
+                    options = THEME_OPTIONS.map { (id, name) -> id to (name to null) },
+                    selected = appearance.theme,
+                ) {
+                    onChange(appearance.copy(theme = it))
+                    sheet = null
+                }
+                Sheet.Palette -> PickerSheet(
+                    title = "配色",
+                    options = PALETTE_OPTIONS.map { (id, name, dot) -> id to (name to dot) },
+                    selected = appearance.palette,
+                ) {
+                    onChange(appearance.copy(palette = it))
+                    sheet = null
+                }
+                is Sheet.Font -> PickerSheet(
+                    title = FONT_REGIONS.first { it.first == open.region }.second,
+                    options = FONT_OPTIONS.map { (step, label) -> step to (label to null) },
+                    selected = appearance.fontOf(open.region),
+                ) {
+                    onChange(appearance.withFont(open.region, it))
+                    sheet = null
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RootPage(
+    appearance: Appearance,
+    tunnel: TunnelConfig,
+    info: HeaderState,
+    onTunnelChange: (TunnelConfig) -> Unit,
+    onOpen: (Page) -> Unit,
+    onSheet: (Sheet) -> Unit,
+    onClose: () -> Unit,
+) {
+    val connected = info.address.isNotEmpty()
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -81,138 +187,162 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(bottom = 24.dp),
         ) {
-            Group("外观") {
-                Label("主题")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    THEME_OPTIONS.forEach { (id, name) ->
-                        FilterChip(
-                            selected = appearance.theme == id,
-                            onClick = { onChange(appearance.copy(theme = id)) },
-                            label = { Text(name) },
-                        )
-                    }
-                }
-
-                Label("配色")
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PALETTE_OPTIONS.forEach { (id, name, dot) ->
-                        FilterChip(
-                            selected = appearance.palette == id,
-                            onClick = { onChange(appearance.copy(palette = id)) },
-                            label = { Text(name) },
-                            leadingIcon = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(14.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            parseColor(dot, MaterialTheme.colorScheme.onSurfaceVariant),
-                                        ),
-                                )
-                            },
-                        )
-                    }
-                }
+            SectionLabel("外观")
+            CardGroup {
+                ValueRow("主题", THEME_OPTIONS, appearance.theme) { onSheet(Sheet.Theme) }
+                RowDivider()
+                ValueRow(
+                    title = "配色",
+                    options = PALETTE_OPTIONS.map { Triple(it.first, it.second, it.third) },
+                    current = appearance.palette,
+                    dot = true,
+                ) { onSheet(Sheet.Palette) }
+                RowDivider()
+                ValueRow("字体大小", FONT_OPTIONS, appearance.fontUi) { onOpen(Page.Font) }
             }
 
-            Group("字体大小") {
-                FONT_REGIONS.forEach { (id, name, hint) ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(name, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = hint,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SectionLabel("高级")
+            CardGroup {
+                ListItem(
+                    headlineContent = { Text("回家通道") },
+                    supportingContent = {
+                        Text(if (tunnel.enabled) "EasyTier · 局域网连不上时才启用" else "未启用")
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = tunnel.enabled,
+                            onCheckedChange = { onTunnelChange(tunnel.copy(enabled = it)) },
                         )
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FONT_OPTIONS.forEach { (step, label) ->
-                            FilterChip(
-                                selected = appearance.fontOf(id) == step,
-                                onClick = { onChange(appearance.withFont(id, step)) },
-                                label = { Text(label) },
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { onOpen(Page.Tunnel) },
+                )
+            }
+
+            SectionLabel("其他")
+            CardGroup {
+                ListItem(
+                    headlineContent = { Text("状态") },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = if (connected) "已连接" else "未连接",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (connected) {
+                                    StateConnected
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
+                            Chevron()
                         }
-                    }
-                }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier.clickable { onOpen(Page.Status) },
+                )
+                RowDivider()
+                ValueRow("关于", emptyList<Pair<String, String>>(), "") { onOpen(Page.About) }
             }
+        }
+    }
+}
 
-            Group("连接") {
-                KvRow("地址", info.address.ifEmpty { "—" })
-                KvRow("版本", info.coreVersion.ifEmpty { "未知" })
-            }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FontPage(appearance: Appearance, onChange: (Appearance) -> Unit, onBack: () -> Unit) {
+    var sheetRegion by remember { mutableStateOf<String?>(null) }
 
-            Group("Agent") {
-                KvRow("状态", info.agent.ifEmpty { "还没连上 Seven Station Core" })
-            }
-
-            Group("最近工作区") {
-                if (info.workspaces.isEmpty()) {
-                    Text(
-                        text = "还没有用过工作区",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Scaffold(topBar = { PageBar("字体大小", onBack) }) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            SectionLabel("分区")
+            CardGroup {
+                FONT_REGIONS.forEachIndexed { index, (id, name, hint) ->
+                    if (index > 0) RowDivider()
+                    ListItem(
+                        headlineContent = { Text(name) },
+                        supportingContent = { Text(hint) },
+                        trailingContent = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = FONT_OPTIONS.first { it.first == appearance.fontOf(id) }.second,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Chevron()
+                            }
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier.clickable { sheetRegion = id },
                     )
-                } else {
-                    info.workspaces.forEach { dir ->
-                        Text(
-                            text = dir,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
+        }
+    }
 
-            Group("高级设置") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+    sheetRegion?.let { region ->
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { sheetRegion = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+            PickerSheet(
+                title = FONT_REGIONS.first { it.first == region }.second,
+                options = FONT_OPTIONS.map { (step, label) -> step to (label to null) },
+                selected = appearance.fontOf(region),
+            ) {
+                onChange(appearance.withFont(region, it))
+                sheetRegion = null
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, onBack: () -> Unit) {
+    Scaffold(topBar = { PageBar("回家通道", onBack) }) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
+        ) {
+            CardGroup(Modifier.padding(top = 8.dp)) {
+                ListItem(
+                    headlineContent = { Text("启用") },
+                    supportingContent = { Text("局域网连不上时才启动 EasyTier，不接管系统流量") },
+                    trailingContent = {
+                        Switch(
+                            checked = tunnel.enabled,
+                            onCheckedChange = { onChange(tunnel.copy(enabled = it)) },
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+            }
+
+            if (tunnel.enabled) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("回家通道（EasyTier）", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = "局域网连不上时才启用",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = tunnel.enabled,
-                        onCheckedChange = { onTunnelChange(tunnel.copy(enabled = it)) },
-                    )
-                }
-
-                if (tunnel.enabled) {
-                    TunnelField("网络名", tunnel.network) {
-                        onTunnelChange(tunnel.copy(network = it))
-                    }
+                    TunnelField("网络名", tunnel.network) { onChange(tunnel.copy(network = it)) }
                     TunnelField("网络密钥", tunnel.secret, password = true) {
-                        onTunnelChange(tunnel.copy(secret = it))
+                        onChange(tunnel.copy(secret = it))
                     }
                     TunnelField("Core 虚拟地址", tunnel.host, placeholder = "10.126.126.1:8787") {
-                        onTunnelChange(tunnel.copy(host = it))
+                        onChange(tunnel.copy(host = it))
                     }
-                    TunnelField("中继 / 对端", tunnel.relay, placeholder = "tcp://主机:11010，可空") {
-                        onTunnelChange(tunnel.copy(relay = it))
+                    TunnelField("中继 / 对端（可空）", tunnel.relay, placeholder = "tcp://主机:11010") {
+                        onChange(tunnel.copy(relay = it))
                     }
                     if (!tunnel.usable) {
                         Text(
@@ -227,59 +357,288 @@ fun SettingsScreen(
     }
 }
 
-private fun Appearance.fontOf(region: String): String = when (region) {
-    "body" -> fontBody
-    "work" -> fontWork
-    else -> fontUi
-}
-
-private fun Appearance.withFont(region: String, step: String): Appearance = when (region) {
-    "body" -> copy(fontBody = step)
-    "work" -> copy(fontWork = step)
-    else -> copy(fontUi = step)
-}
-
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Group(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-    ) {
+private fun StatusPage(info: HeaderState, onBack: () -> Unit) {
+    val connected = info.address.isNotEmpty()
+
+    Scaffold(topBar = { PageBar("状态", onBack) }) { padding ->
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState()),
         ) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            content()
+            SectionLabel("连接")
+            CardGroup {
+                ListItem(
+                    headlineContent = { Text("状态") },
+                    trailingContent = {
+                        Text(
+                            text = if (connected) "已连接" else "未连接",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (connected) StateConnected else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                RowDivider()
+                InfoRow("地址", info.address.ifEmpty { "—" })
+            }
+
+            SectionLabel("Seven Station Core")
+            CardGroup {
+                InfoRow("版本", info.coreVersion.ifEmpty { "未知" })
+                RowDivider()
+                InfoRow("Agent", info.agent.ifEmpty { "未连接" })
+            }
+
+            SectionLabel("最近工作区")
+            CardGroup {
+                if (info.workspaces.isEmpty()) {
+                    InfoRow("工作区", "还没有用过")
+                } else {
+                    info.workspaces.forEachIndexed { index, dir ->
+                        if (index > 0) RowDivider()
+                        ListItem(
+                            headlineContent = {
+                                Text(dir, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AboutPage(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val version = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
+    val open: (String) -> Unit = { url ->
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+
+    Scaffold(topBar = { PageBar("关于", onBack) }) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
+            Column(modifier = Modifier.padding(start = 24.dp, top = 20.dp, bottom = 4.dp)) {
+                Text("Seven Station", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    text = if (version.isEmpty()) "Android" else "$version · Android",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+
+            SectionLabel("项目")
+            CardGroup {
+                LinkRow("仓库", "huaxianyan/SevenStation") { open(REPO_URL) }
+                RowDivider()
+                InfoRow("许可证", "GPL-3.0")
+            }
+
+            SectionLabel("致谢")
+            CardGroup {
+                LinkRow("Pi", "对话运行时") { open(PI_URL) }
+                RowDivider()
+                LinkRow("EasyTier", "组网") { open(EASYTIER_URL) }
+            }
         }
     }
 }
 
 @Composable
-private fun Label(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun PickerSheet(
+    title: String,
+    options: List<Pair<String, Pair<String, String?>>>,
+    selected: String,
+    onPick: (String) -> Unit,
+) {
+    Column(modifier = Modifier.padding(bottom = 24.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 24.dp, bottom = 8.dp),
+        )
+        options.forEach { (id, content) ->
+            val (label, dot) = content
+            ListItem(
+                headlineContent = { Text(label) },
+                leadingContent = if (dot != null) {
+                    {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    parseColor(dot, MaterialTheme.colorScheme.onSurfaceVariant),
+                                ),
+                        )
+                    }
+                } else {
+                    null
+                },
+                trailingContent = { RadioButton(selected = selected == id, onClick = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { onPick(id) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PageBar(title: String, onBack: () -> Unit) {
+    TopAppBar(
+        title = { Text(title) },
+        navigationIcon = {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+            }
+        },
     )
 }
 
 @Composable
-private fun KvRow(key: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun CardGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        ),
     ) {
-        Text(
-            text = key,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(text = value, style = MaterialTheme.typography.bodyMedium)
+        Column { content() }
     }
+}
+
+@Composable
+private fun RowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
+
+@Composable
+private fun Chevron() {
+    Icon(
+        Icons.AutoMirrored.Filled.KeyboardArrowRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/**
+ * A row whose trailing text is the current value of [options]; [current] is the id, not the label.
+ */
+@Composable
+private fun ValueRow(
+    title: String,
+    options: List<Pair<String, String>>,
+    current: String,
+    onClick: () -> Unit,
+) = ValueRow(
+    title = title,
+    options = options.map { Triple(it.first, it.second, null) },
+    current = current,
+    dot = false,
+    onClick = onClick,
+)
+
+@Composable
+private fun ValueRow(
+    title: String,
+    options: List<Triple<String, String, String?>>,
+    current: String,
+    dot: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val picked = options.firstOrNull { it.first == current }
+    val dotColor = picked?.third
+    ListItem(
+        headlineContent = { Text(title) },
+        leadingContent = if (dot && dotColor != null) {
+            {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(
+                            parseColor(dotColor, MaterialTheme.colorScheme.onSurfaceVariant),
+                        ),
+                )
+            }
+        } else {
+            null
+        },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (picked != null) {
+                    Text(
+                        text = picked.second,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Chevron()
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
+}
+
+@Composable
+private fun InfoRow(title: String, value: String) {
+    ListItem(
+        headlineContent = { Text(title) },
+        trailingContent = {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
+}
+
+@Composable
+private fun LinkRow(title: String, supporting: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(supporting) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = Modifier.clickable(onClick = onClick),
+    )
 }
 
 @Composable
@@ -303,8 +662,20 @@ private fun TunnelField(
         visualTransformation = if (password) {
             PasswordVisualTransformation()
         } else {
-            androidx.compose.ui.text.input.VisualTransformation.None
+            VisualTransformation.None
         },
         modifier = Modifier.fillMaxWidth(),
     )
+}
+
+private fun Appearance.fontOf(region: String): String = when (region) {
+    "body" -> fontBody
+    "work" -> fontWork
+    else -> fontUi
+}
+
+private fun Appearance.withFont(region: String, step: String): Appearance = when (region) {
+    "body" -> copy(fontBody = step)
+    "work" -> copy(fontWork = step)
+    else -> copy(fontUi = step)
 }
