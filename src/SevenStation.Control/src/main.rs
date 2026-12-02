@@ -1,4 +1,4 @@
-// Windows 上不要弹命令行窗口。
+// No console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod core;
@@ -8,7 +8,7 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager};
 
-/// 托盘里那两项要跟着状态改文字，所以留着句柄。
+/// Both tray items change their text with state, so the handles are kept.
 struct TrayMenu {
     headline: MenuItem<tauri::Wry>,
     toggle: MenuItem<tauri::Wry>,
@@ -19,16 +19,16 @@ fn set_pi_dir(path: String) -> Result<(), String> {
     core::set_pi_dir(&path)
 }
 
-/// 重启执行代理：Pi 只在登录会话里跑，卡住时得有人把它收掉重起。
+/// Restart the execution proxy: Pi only runs in the login session, so a stuck one needs somebody to collect and restart it.
 #[tauri::command]
 fn runner_restart() -> Result<String, String> {
     core::restart_runner()
 }
 
 
-/// 跟本机的 Seven Station Core 说一句话（管理接口都只认主令牌）。
-/// 走回环的裸 HTTP：够用，也不必引 HTTP 客户端依赖。
-/// 返回响应体文本；二维码是 SVG，页面直接塞进 DOM 就行。
+/// Talk to the local Core (every admin endpoint accepts only the main token).
+/// Plain HTTP over loopback: enough, and no HTTP client dependency.
+/// Returns the body as text; the QR code is SVG, so the page drops it straight into the DOM.
 #[tauri::command]
 fn core_api(method: String, path: String, body: Option<String>) -> Result<String, String> {
     use std::io::{Read, Write};
@@ -77,8 +77,8 @@ fn core_api(method: String, path: String, body: Option<String>) -> Result<String
     Ok(payload)
 }
 
-/// 手写 HTTP/1.1 请求。头之间必须是 CRLF：只给 LF 的话 Kestrel 当没有头，
-/// 回一个 400，页面那边就成了「看不懂的响应」。
+/// Hand-written HTTP/1.1 request. Headers must be separated by CRLF: with bare LF Kestrel
+/// treats them as absent and answers 400, which the page reports as an unreadable response.
 fn build_request(method: &str, path: &str, token: &str, payload: &str) -> String {
     format!(
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n{payload}",
@@ -86,14 +86,14 @@ fn build_request(method: &str, path: &str, token: &str, payload: &str) -> String
     )
 }
 
-/// 头和正文的分界：正常是 CRLFCRLF，个别代理/精简实现只给 LFLF。
+/// Header/body boundary: normally CRLFCRLF, some proxies and minimal servers send LFLF.
 fn split_headers(text: &str) -> Option<(&str, &str)> {
     const CRLFCRLF: &str = "\r\n\r\n";
     const LFLF: &str = "\n\n";
     text.split_once(CRLFCRLF).or_else(|| text.split_once(LFLF))
 }
 
-/// 把 chunked 响应拼回一整段（小响应 Kestrel 一般直接给 Content-Length，这里只是兜底）。
+/// Reassemble a chunked response (small responses usually carry Content-Length; this is a fallback).
 fn dechunk(text: &str) -> String {
     let mut out = String::new();
     let mut rest = text;
@@ -170,8 +170,8 @@ fn open_target(target: String) -> Result<(), String> {
     core::open_target(&target)
 }
 
-/// 状态变了就往页面推一次，同时把托盘上的文字换掉。
-// 排查用：关窗这条路到底有没有进来。写到 %LOCALAPPDATA%\SevenStation.Control\control.log。
+/// Push once to the page whenever state changes, and swap the tray text at the same time.
+// For troubleshooting: whether the close path is reached at all. Written to %LOCALAPPDATA%\SevenStation.Control\control.log.
 fn log_line(text: &str) {
     use std::io::Write;
     let base = std::env::var_os("LOCALAPPDATA")
@@ -273,7 +273,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
             }
         });
 
-    // 托盘用浅底那张：客户端托盘是深底，两个放一起才能一眼分开。
+    // The tray uses the light-background icon; the client tray uses the dark one, so the two are distinguishable side by side.
     let tray_png = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))?;
     builder = builder.icon(tray_png);
 
@@ -288,16 +288,17 @@ fn main() {
         core::profile(),
         core::service()
     ));
-    // 提权子进程只做一件事就退，别建窗口、别起 WebView。
+    // The elevated child does one job and exits: no window, no WebView.
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 3 && args[1] == core::ELEVATE_FLAG {
         std::process::exit(core::run_elevated(&args[2..]));
     }
 
-    // 没有管理员权限就以管理员身份重开，用户不给 UAC 就到此为止：
-    // 开关、防火墙、服务状态这些都要管理员，省得每动一下就弹一次确认。
-    // 测试档案（SEVENSTATION_PROFILE）不拦，否则开发时寸步难行。
-    // 带 --elevated 的是刚刚被自己拉起来的那份，别再要一次权限（防无限弹 UAC）。
+    // Without admin, relaunch elevated; if the user declines UAC, stop here: switches,
+    // firewall and service state all need admin, which saves a prompt on every single action.
+    // The test profile (SEVENSTATION_PROFILE) is let through, otherwise development would be
+    // impossible. Anything started with --elevated was just relaunched by itself, so it must
+    // not ask again (prevents an infinite UAC loop).
     if core::profile().is_none() && !args.iter().any(|arg| arg == "--elevated") && !core::is_elevated() {
         log_line("不是管理员，重新以管理员身份启动");
         match core::relaunch_elevated() {
@@ -309,8 +310,9 @@ fn main() {
         }
     }
 
-    // 测试档案（SEVENSTATION_PROFILE）不挂单实例插件：否则测试版会并进正在用的正式版，
-    // 用户那边会莫名其妙弹出一个窗口，测试也会读到正式版的真实状态。
+    // The test profile (SEVENSTATION_PROFILE) skips the single-instance plugin: otherwise the
+    // test build merges into the production copy in use, a window pops up out of nowhere for
+    // the user, and the tests read real production state.
     let profile = core::profile();
     let mut builder = tauri::Builder::default();
     if profile.is_none() {
@@ -345,12 +347,11 @@ fn main() {
             .center()
             .build()?;
 
-            // 关窗口只是收进托盘，Seven Station Core 照常跑；真退出走托盘右键。
             let handle = window.clone();
             window.on_window_event(move |event| {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    // 关窗口只是收进托盘，Seven Station Core 照常跑；真退出走托盘右键。
-                    // 收到就立刻收，不加延迟也不弹提示。
+                    // Closing the window only hides it to the tray; Core keeps running, and quitting goes
+                    // through the tray menu. Acts at once: no delay, no prompt.
                     log_line("收到关闭请求");
                     api.prevent_close();
                     match handle.hide() {
@@ -362,14 +363,15 @@ fn main() {
 
             build_tray(app)?;
 
-            // 登录任务：Pi 必须在用户会话里跑，这个任务就是登录后把执行代理拉起来的那根钉子。
-            // 建它不需要管理员（在给自己建），失败也只是没有代理，页面上会说清楚。
+            // Logon task: Pi has to run in the user session, and this task is the hook that starts
+            // the execution proxy after login. Creating it needs no admin (it is one of our own),
+            // and a failure only means no proxy, which the page states clearly.
             std::thread::spawn(|| match core::ensure_runner() {
                 Ok(message) => log_line(&format!("执行代理：{message}")),
                 Err(message) => log_line(&format!("执行代理没挂上：{message}")),
             });
 
-            // 每 3 秒把状态推一次；服务和监听地址都可能被别处改动。
+            // Push state every 3s; the service and listen address can be changed elsewhere.
             let poller = app.handle().clone();
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(3));
@@ -392,7 +394,7 @@ mod http_tests {
         assert!(request.starts_with("GET /api/devices HTTP/1.1\r\n"), "请求行要带 CRLF");
         assert!(request.contains("\r\nHost: 127.0.0.1\r\n"), "要有 Host 头");
         assert!(request.ends_with("\r\n\r\n"), "头后面要留一个空行");
-        // 去掉所有 CRLF 之后不能再有裸 LF —— 裸 LF 就是当初那个 bug
+        // After removing every CRLF there must be no bare LF left - a bare LF was that original bug.
         assert!(!request.replace("\r\n", "").contains(char::from(10)), "不能出现裸 LF");
     }
 

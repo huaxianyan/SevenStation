@@ -1,4 +1,4 @@
-// Windows 上不要弹命令行窗口。
+// No console window on Windows.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::fs;
@@ -8,8 +8,7 @@ use serde_json::{json, Value};
 use tauri::{Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
-/// 壳自己的东西都放这个目录：Seven Station Core 地址、令牌、窗口位置、日志。
-/// 设了 `SEVENSTATION_PROFILE` 就换成 `SevenStation-<档案>`，测试不碰正在用的那份配置。
+/// Everything the shell owns lives here: Core address, token, window position, logs. Setting SEVENSTATION_PROFILE switches to SevenStation-<profile>, so tests never touch the copy in use.
 fn data_dir() -> PathBuf {
     let base = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
     match profile() {
@@ -48,17 +47,17 @@ fn timestamp() -> String {
     now.format(&format).unwrap_or_default()
 }
 
-/// Seven Station Core 地址与令牌分头找，各自取第一个有值的：
-/// 地址：`center.json`（用户填过就以它为准）→ 默认本机
-/// 令牌：`center.json` → `token.txt` → 环境变量 `SEVENSTATION_TOKEN`
+/// Core address and token are looked up separately, each taking the first value present:
+/// address: center.json (what the user entered wins) -> default localhost
+/// token: center.json -> token.txt -> SEVENSTATION_TOKEN
 ///
-/// 令牌优先看 `center.json`：用户自己补一份就生效，不用为了改一个字符串重装一遍。
+/// The token prefers center.json: a user-supplied copy takes effect at once, no reinstall just to change a string.
 struct Center {
     base_url: String,
     token: Option<String>,
 }
 
-/// 本机保存的那份配置：`userSet` 为真表示用户自己在界面上改过。
+/// The config saved on this machine: userSet means the user changed it in the UI.
 fn stored_center() -> Option<Value> {
     let text = fs::read_to_string(data_dir().join("center.json")).ok()?;
     serde_json::from_str::<Value>(&text).ok()
@@ -135,7 +134,6 @@ fn read_center() -> Center {
     Center { base_url, token }
 }
 
-/// 界面上读取这台设备的连接设置。
 #[tauri::command]
 fn client_config_get() -> Value {
     let stored = stored_center();
@@ -154,7 +152,7 @@ fn client_config_get() -> Value {
     })
 }
 
-/// 界面上保存连接设置：写到本机 `center.json`（带 userSet 标记），然后直接连新的地址。
+/// Save connection settings from the UI: write center.json (with the userSet flag), then connect to the new address right away.
 #[tauri::command]
 fn client_config_save(window: tauri::WebviewWindow, url: String, token: String) -> Result<(), String> {
     let mut base_url = url.trim().to_string();
@@ -229,7 +227,7 @@ fn urlencode(value: &str) -> String {
     out
 }
 
-/// Seven Station Core 跟壳是不是同一台机器：决定选目录时该给谁的路径。
+/// Whether Core runs on the same machine as the shell: decides whose paths the folder picker should return.
 fn center_is_local(center: &Center) -> bool {
     let host = center
         .base_url
@@ -276,7 +274,6 @@ fn save_bounds(window: &WebviewWindow) {
     );
 }
 
-/// 选目录：交给系统的对话框，选完把路径给页面。
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle, initial: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
@@ -292,12 +289,14 @@ async fn pick_folder(app: tauri::AppHandle, initial: Option<String>) -> Option<S
 }
 
 
-/// 用系统的「打开方式」打开：文件交给默认程序，目录开资源管理器，网址开默认浏览器。
+/// Open with the system handler: files go to their default program, directories to Explorer, URLs to the browser.
 ///
-/// 以前这里是 `Command::new("explorer.exe").arg(path)`，有个毛病：新窗口常常**开在后台**。
-/// Windows 的前台锁按「是谁启动了这个进程」算，explorer 那条链不在前台，被它拉起来的程序
-/// 就拿不到前台权限——用户看到的只是任务栏闪一下，像点了没反应。
-/// ShellExecuteW 相当于在资源管理器里双击，前台权限跟着发起调用的这个进程走。
+/// This used to be Command::new("explorer.exe").arg(path), which has one flaw: the new
+/// window often opens in the background. The Windows foreground lock is decided by who
+/// started the process, and the explorer chain is not in the foreground, so anything it
+/// launches cannot take foreground rights - the user only sees a taskbar flash, as if the
+/// click did nothing. ShellExecuteW behaves like a double-click in Explorer, where
+/// foreground rights follow the calling process.
 fn open_via_shell(target: &str) -> Result<(), String> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -319,7 +318,7 @@ fn open_via_shell(target: &str) -> Result<(), String> {
         OsStr::new(value).encode_wide().chain(std::iter::once(0)).collect()
     }
 
-    // SW_SHOWNORMAL：不要最大化也不要最小化，按程序自己的默认来。
+    // SW_SHOWNORMAL: neither maximized nor minimized, whatever the program prefers.
     const SW_SHOWNORMAL: i32 = 1;
     let operation = wide("open");
     let file = wide(target);
@@ -334,17 +333,18 @@ fn open_via_shell(target: &str) -> Result<(), String> {
         )
     };
 
-    // ShellExecuteW 把 HINSTANCE 当返回值：<= 32 都是错误码（32 是「没有关联程序」）。
+    // ShellExecuteW returns an HINSTANCE: anything <= 32 is an error code (32 = no associated program).
     if result <= 32 {
         return Err(format!("打不开：{target}（ShellExecute 返回 {result}）"));
     }
     Ok(())
 }
 
-/// 打开一个路径：目录在资源管理器里打开，文件用默认程序直接打开。
+/// Open a path: a directory in Explorer, a file with its default program.
 ///
-/// 这件事必须由壳来做：Seven Station Core 是 Windows 服务，它 `Process.Start` 出来的
-/// explorer 活在会话 0，用户屏幕上什么都不会出现（点了就像没反应）。
+/// This must happen in the shell: Core is a Windows service, and an explorer started by
+/// its Process.Start lives in Session 0, so nothing appears on the user screen (a click
+/// looks ignored).
 #[tauri::command]
 fn reveal_path(path: String) -> Result<(), String> {
     let target = path.trim();
@@ -352,14 +352,14 @@ fn reveal_path(path: String) -> Result<(), String> {
         return Err("没有路径".into());
     }
 
-    // 先确认它还在：不然 explorer 会自己弹一个「找不到」的框，不如我们在页面上说清楚。
+    // Check it still exists first: otherwise explorer pops its own "not found" box instead of the page saying it clearly.
     fs::metadata(target).map_err(|_| format!("找不到这个路径：{target}"))?;
 
-    // 目录是打开文件夹，文件是用关联程序打开；前台权限跟着客户端走，窗口不会再藏在后面。
+    // Directory opens the folder, file opens with the associated program; foreground rights follow the client, so the window is never hidden behind.
     open_via_shell(target)
 }
 
-/// 用系统浏览器打开一个地址。只认 http/https，别让页面把壳当成随便起程序的入口。
+/// Open a URL in the system browser. Only http/https: the page must not be able to use the shell as a launcher for arbitrary programs.
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     let target = url.trim();
@@ -370,8 +370,9 @@ fn open_url(url: String) -> Result<(), String> {
     open_via_shell(target).map_err(|error| format!("打不开浏览器：{error}"))
 }
 
-/// 一轮工作跑完时提醒一声：只在人没看着这个窗口时才弹（切去干别的就不会错过）。
-/// 判断在壳里做，页面那边不用自己猜窗口状态；浏览器里打开时没有壳，这条路径根本不会被调到。
+/// Notify when a turn ends: only when nobody is watching this window (switched away, so
+/// nothing is missed). The decision is made in the shell, the page does not guess window
+/// state; in a browser there is no shell and this path is never reached.
 #[tauri::command]
 fn notify_done(app: tauri::AppHandle, title: String, body: String) -> Result<bool, String> {
     let focused = app
@@ -383,9 +384,11 @@ fn notify_done(app: tauri::AppHandle, title: String, body: String) -> Result<boo
         return Ok(false);
     }
 
-    // 弹不出通知时只能靠这一行日志判断卡在哪：AUMID 没注册、系统关了通知、专注助手都会静默丢掉。
-    // 必须点名音效：不写 <audio> 时这台机器上是静音弹出的（试过，只有横幅没有声音）。
-    // "Default" 就是系统通知音（ms-winsoundevent:Notification.Default），winrt-notification 认这个名字。
+    // When the notification does not appear, this log line is the only clue: an unregistered
+    // AUMID, notifications turned off in Windows and Focus Assist all drop it silently.
+    // The sound must be named explicitly: without <audio> this machine shows a silent banner.
+    // "Default" is the system notification sound (ms-winsoundevent:Notification.Default),
+    // and winrt-notification accepts that name.
     match app
         .notification()
         .builder()
@@ -401,8 +404,8 @@ fn notify_done(app: tauri::AppHandle, title: String, body: String) -> Result<boo
     Ok(true)
 }
 
-/// 在资源管理器里打开文件「所在的位置」，并把文件选中。
-/// 与 `reveal_path` 的区别：那个是直接打开（文件交给默认程序），这个是打开目录定位到它。
+/// Reveal a file in Explorer with it selected.
+/// Differs from reveal_path: that one opens the file, this opens the directory positioned on it.
 #[tauri::command]
 fn reveal_in_explorer(path: String) -> Result<(), String> {
     let target = path.trim();
@@ -416,7 +419,7 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     if meta.is_dir() {
         command.arg(target);
     } else {
-        // /select 只吃一个参数，路径带空格也不用加引号（Command 自己会处理）。
+        // /select takes a single argument, so paths with spaces need no quotes (Command handles it).
         command.arg(format!("/select,{target}"));
     }
 
@@ -424,7 +427,7 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// 去掉 canonicalize 加上的 `\\?\` 前缀；UNC 的 `\\?\UNC\` 还原成 `\\`。
+/// Strip the \\?\ prefix canonicalize adds; a UNC path ( \\?\UNC\) turns back into \\.
 fn plain_path(path: &std::path::Path) -> String {
     let text = path.to_string_lossy().to_string();
     if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
@@ -436,8 +439,9 @@ fn plain_path(path: &std::path::Path) -> String {
     }
 }
 
-/// 把文件本体放进剪贴板（资源管理器里对着文件按 Ctrl+C 的效果），可以直接粘到聊天窗口。
-/// 剪贴板属于当前登录会话，所以只能在壳里做：Core 当服务跑在 Session 0，它碰不到用户的剪贴板。
+/// Put the file itself on the clipboard (what Ctrl+C on a file in Explorer does), ready to
+/// paste into a chat window. The clipboard belongs to the logged-in session, so only the
+/// shell can do it: Core runs as a service in Session 0 and cannot reach the user clipboard.
 #[tauri::command]
 fn copy_file(path: String) -> Result<(), String> {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -448,10 +452,12 @@ fn copy_file(path: String) -> Result<(), String> {
         return Err("没有路径".into());
     }
 
-    // canonicalize 在 Windows 上会给结果加 `\\?\` 前缀，带这个前缀的路径塞进剪贴板别人读不了，得去掉。
+    // canonicalize adds the \\?\ prefix on Windows, and a path carrying it
+    // cannot be read by others once pasted, so it is stripped.
+    // Uses PowerShell SetFileDropList with the path passed through an environment variable,
+    // never interpolated into the command line, which avoids the whole quoting problem.
     let full = plain_path(&fs::canonicalize(target).map_err(|_| format!("找不到这个路径：{target}"))?);
 
-    // 走 PowerShell 的 SetFileDropList：路径从环境变量进去，不拼进命令行，省掉整套引号转义的麻烦。
     let script = "$f = New-Object System.Collections.Specialized.StringCollection;                   [void]$f.Add($env:SEVENSTATION_COPY_FILE);                   Add-Type -AssemblyName System.Windows.Forms;                   [System.Windows.Forms.Clipboard]::SetFileDropList($f)";
 
     let status = std::process::Command::new("powershell.exe")
@@ -471,7 +477,6 @@ fn copy_file(path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// 页面问壳：Seven Station Core 在本机吗。
 #[tauri::command]
 fn center_local(app: tauri::AppHandle) -> bool {
     let _ = app;
@@ -479,11 +484,11 @@ fn center_local(app: tauri::AppHandle) -> bool {
 }
 
 fn main() {
-    // 测试档案不挂单实例：否则测试版开门就并进正在用的那一个窗口。
+    // The test profile skips the single-instance plugin: otherwise the test build merges into the window in use the moment it opens.
     let mut builder = tauri::Builder::default();
     if profile().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            // 已经开着一个了：把那个窗口提到前面，不再开第二个。
+            // One is already open: bring that window forward instead of opening a second.
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.unminimize();
                 let _ = window.set_focus();
@@ -509,7 +514,7 @@ fn main() {
             let center = read_center();
             log(&format!("启动，Seven Station Core {}", center.base_url));
 
-            // 没配过令牌就先给引导页：填完才进主界面，不然打开就是一个连不上的空壳。
+            // No token configured: show the setup page first; otherwise the app opens into a shell that cannot connect.
             let start_page = if center.token.is_none() {
                 log("还没有令牌，先显示引导页");
                 "onboard.html"
@@ -540,14 +545,14 @@ fn main() {
             });
 
             if center.token.is_none() {
-                // 引导页自己会在填完后跳到 Seven Station Core 页面，这里不再抢先导航。
+                // The setup page navigates on its own once the form is filled, so do not jump ahead here.
                 return Ok(());
             }
 
             let target = center_url(&center);
             let navigator = window.clone();
             tauri::async_runtime::spawn(async move {
-                // 等页面把壳的消息通道准备好再跳，否则页面拿不到 __TAURI__。
+                // Wait until the page has prepared the shell message channel, otherwise it has no __TAURI__.
                 std::thread::sleep(std::time::Duration::from_millis(150));
                 match tauri::Url::parse(&target) {
                     Ok(url) => {
@@ -572,8 +577,9 @@ fn main() {
 mod tests {
     use super::*;
 
-    /// 复制文件这条路只有在真实 Windows 会话里才走得通：这里只验证命令本身不报错，
-    /// 剪贴板里到底有没有那个文件，靠 scripts/ui-tests 之外的实测（或系统「粘贴」）确认。
+    /// Copying a file only works in a real Windows session: this verifies the command does not
+    /// error, while whether the clipboard really holds the file needs a manual check (or a
+    /// system paste).
     #[test]
     fn copy_file_puts_a_file_on_the_clipboard() {
         let path = std::env::temp_dir().join("sevenstation-copy-test.txt");

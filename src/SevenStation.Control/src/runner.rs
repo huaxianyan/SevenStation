@@ -1,22 +1,26 @@
-//! 执行代理：让 Pi 在用户登录的桌面会话里跑。
+//! Execution proxy: lets Pi run inside the logged-in desktop session.
 //!
-//! 服务账户起 Pi 会落在 Session 0，环境、凭据、窗口站都不对；执行代理就是 Seven Station Core
-//! 的另一个角色（同一个 exe 加 `--runner`），待在登录会话里替核心起 Pi。
+//! A Pi started by the service account lands in Session 0 with the wrong environment,
+//! credentials and window station; the proxy is the other role of the same exe
+//! (`--runner`) and starts Pi on Core behalf from inside the session.
 //!
-//! 用计划任务把它挂起来，不是图省事：任务用 `InteractiveToken` + `LeastPrivilege` 跑，
-//! 所以代理拿到的是**普通（非提权）令牌**——不能让 Pi 继承 Seven Station Control 的管理员身份。
-//! 任务 XML 带 Principal，非提权建不了（会报「拒绝访问」），所以 Control 现在就要求管理员启动。
+//! A scheduled task is used, and not for convenience: the task runs with
+//! `InteractiveToken` + `LeastPrivilege`, so the proxy gets an ordinary (non-elevated)
+//! token - Pi must not inherit the admin identity of Control. The task XML carries a
+//! Principal, which cannot be created without elevation ("access denied"), which is why
+//! Control now requires an elevated start.
 
-/// 计划任务名。核心那边按同名字查询状态，两边要一致。
+/// Scheduled task name. Core queries status by the same name, so the two must agree.
 pub const TASK: &str = "SevenStation Core Runner";
 
-/// Run 键里那一项的名字。
+/// Name of the Run key entry.
 pub const VALUE: &str = "SevenStation Core Runner";
 
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
-/// 再写一份 Run 键：登录时它比计划任务快得多（任务要给调度器排期，实测差十秒）。
-/// 两个都起也没关系——第二个占不到管道会自己退出。
+/// Also write a Run key: at login it is much faster than the scheduled task (the scheduler
+/// has to queue it; measured ten seconds apart). Starting both is fine - the second
+/// cannot get the pipe and exits.
 pub fn ensure_autostart(exe: &std::path::Path) -> Result<(), String> {
     let command = format!("\"{}\" --runner", exe.display());
     let (code, text) = run(
@@ -31,18 +35,18 @@ pub fn ensure_autostart(exe: &std::path::Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 登录任务在不在。查询不需要管理员。
+/// Whether the logon task exists. Querying needs no admin.
 pub fn registered() -> bool {
     run("schtasks.exe", &["/query", "/tn", TASK]).0 == 0
 }
 
-/// 建（或更新）任务并立刻让它跑起来。需要管理员。
+/// Create (or update) the task and have it run at once. Needs admin.
 pub fn register(exe: &std::path::Path) -> Result<String, String> {
     let user = whoami()?;
     let xml = task_xml(&user, exe);
     let path = std::env::temp_dir().join("sevenstation-runner-task.xml");
 
-    // 任务计划程序只认 Unicode：UTF-16LE 带 BOM，写成 UTF-8 会报「XML 格式不正确」。
+    // Task Scheduler only accepts Unicode: UTF-16LE with BOM; UTF-8 is rejected as "XML format incorrect".
     std::fs::write(&path, utf16le(&xml))
         .map_err(|error| format!("写不了任务描述文件：{error}"))?;
 
@@ -58,14 +62,14 @@ pub fn register(exe: &std::path::Path) -> Result<String, String> {
 
     let started = run("schtasks.exe", &["/run", "/tn", TASK]);
     if started.0 != 0 {
-        // 用户没登录桌面时这里本来就会失败，不算致命。
+        // This fails by design when no user is logged in; not fatal.
         return Ok(format!("任务已注册（{user}），现在没拉起来：{}", started.1.trim()));
     }
 
     Ok(format!("任务已注册并启动（{user}）"))
 }
 
-/// 叫任务跑一次。任务是当前用户的，触发它不需要管理员；用户没登录时会失败。
+/// Run the task once. The task belongs to the current user, so triggering needs no admin; it fails when nobody is logged in.
 pub fn run_now() -> Result<(), String> {
     let (code, text) = run("schtasks.exe", &["/run", "/tn", TASK]);
     if code != 0 {
@@ -75,9 +79,9 @@ pub fn run_now() -> Result<(), String> {
     Ok(())
 }
 
-/// 收掉正在跑的代理。任务本身还在，下次登录或 `/run` 还会起来。
+/// Stop the running proxy. The task itself stays and will start it at next login or /run.
 pub fn end() {
-    // 没在跑时这条会失败，正常。
+    // Fails when it is not running; that is normal.
     run("schtasks.exe", &["/end", "/tn", TASK]);
 }
 
@@ -192,10 +196,10 @@ mod tests {
             Path::new(r"C:\Program Files\SevenStation Core\SevenStation.Core.exe"),
         );
         assert!(xml.contains("<Arguments>--runner</Arguments>"));
-        // 代理必须是普通权限：不能让 Pi 继承管理员身份。
+        // The proxy must be least privilege: Pi must not inherit an admin identity.
         assert!(xml.contains("<RunLevel>LeastPrivilege</RunLevel>"));
         assert!(xml.contains("<LogonType>InteractiveToken</LogonType>"));
-        // 代理要长期挂着，不能被计划任务三天后收掉。
+        // The proxy has to stay up; the scheduler must not collect it after three days.
         assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
         assert!(xml.contains("SevenStation.Core.exe"));
         assert_eq!(TASK, "SevenStation Core Runner");
