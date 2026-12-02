@@ -27,7 +27,7 @@
   .verdict.tight { color: var(--warn); }
   .verdict.no { color: var(--danger); }
 
-  /* ── 输入区那一行，按真实尺寸写 ───────────────────────────── */
+  /* ── The composer row, at real size ─────────────────────────── */
   .composer { background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 11px 13px 9px; }
   .composer .input-line { height: 30px; color: var(--text-faint); font-size: 13.5px; padding: 3px 2px; }
   .composer-row { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
@@ -58,7 +58,7 @@
   }
   .send svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; }
 
-  /* 降级档位：由 JS 按实测宽度打类，写在容器上 */
+  /* Degrade levels: JS sets the class on the container based on measured width */
   .lv2 .pill.branch .label { max-width: 96px; }
   .lv3 .pill.branch .label { display: none; }
   .lv3 .pill.branch { padding: 0 8px; }
@@ -126,7 +126,7 @@
       </div>`;
   }
 
-  /** 整行（含降级类）在不收缩时需要多宽：pills + 间隔 + 右侧按钮。 */
+  /** How wide the whole row needs to be without shrinking: pills + gaps + right buttons. */
   function measureRow(composer) {
     const clone = composer.cloneNode(true);
     clone.style.position = 'absolute';
@@ -169,7 +169,7 @@
     const composer = frame.querySelector('.composer');
     const available = item.width - 26;
 
-    // 从「不降级」开始一档一档试，第一个放得下的就停。
+    // Try from "no degrade" down one level at a time, stop at the first that fits.
     let chosen = levels[0];
     let measured = measureRow(composer);
     let rest = available - measured.need;

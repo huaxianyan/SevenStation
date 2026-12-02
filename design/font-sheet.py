@@ -28,7 +28,7 @@ def draw_glyph(target, box, font_path, index, color):
     """把 π 画进 box 正中，尽量撑满。"""
     x, y, size = box
     box_px = size
-    # 字号先给个上限，再按实际包围盒缩放，保证各字体视觉大小一致
+    # Cap the size first, then scale by the real bounding box, so every font looks the same size
     probe = ImageFont.truetype(font_path, 200, index=index)
     left, top, right, bottom = probe.getbbox(GLYPH)
     glyph_w = right - left
@@ -79,19 +79,19 @@ def main():
         draw.text((40, y + 14), name, font=label_font, fill=INK)
         draw.text((40, y + 40), path.split("\\")[-1], font=small_font, fill=(150, 150, 158))
 
-        # 大样：浅底
+        # Large samples: light background
         big = Image.new("RGB", (132, 132), (255, 255, 255))
         bd = ImageDraw.Draw(big)
         draw_glyph(bd, (10, 10, 112), path, index, INK)
         canvas.paste(big, (40, y + 66))
 
-        # 四档图标
+        # Four icon sizes
         x = 200
         for size in (128, 32, 24, 16):
             tile(canvas, (x, y + 60 + (128 - size) // 2), size, path, index, dark=True)
             x += size + 26
 
-        # 浅底 128 + 32
+        # Light background 128 + 32
         tile(canvas, (x + 10, y + 60), 128, path, index, dark=False)
         tile(canvas, (x + 158, y + 106), 32, path, index, dark=False)
         tile(canvas, (x + 202, y + 112), 24, path, index, dark=False)

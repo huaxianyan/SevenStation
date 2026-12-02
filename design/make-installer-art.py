@@ -34,10 +34,10 @@ def banner() -> Image.Image:
     image = Image.new("RGB", (493, 58), PAPER)
     draw = ImageDraw.Draw(image)
 
-    # 底边一条细线，把顶栏和内容分开
+    # A thin line at the bottom separates the header from the content
     draw.line([(0, 56), (493, 56)], fill=HAIR)
 
-    # 右端放个极淡的 mark，标题文字在左边，不会打架
+    # A very faint mark on the right, title text on the left, so they do not fight
     mark = icon(20, light=False)
     faded = mark.copy()
     faded.putalpha(mark.getchannel("A").point(lambda value: int(value * 0.35)))
@@ -50,11 +50,11 @@ def dialog() -> Image.Image:
     image = Image.new("RGB", (493, 312), PAPER)
     draw = ImageDraw.Draw(image)
 
-    # 左侧 164px 的深色块，右侧留给向导写文案
+    # 164px dark block on the left, the rest is for the wizard text
     draw.rectangle([0, 0, 163, 312], fill=INK)
     draw.line([(164, 0), (164, 312)], fill=HAIR)
 
-    # 深色块里放浅底那枚图标（自带描边，暗底上也立得住）
+    # The light icon goes inside the dark block (it carries its own outline, so it holds up on dark)
     mark = icon(84, light=True)
     image.paste(mark, (40, 114), mark)
 
@@ -67,7 +67,7 @@ def main() -> None:
 
     pieces = {"banner": banner(), "dialog": dialog()}
     for name, image in pieces.items():
-        # WiX 只吃 BMP，24 位不压缩最稳
+        # WiX only takes BMP; 24-bit uncompressed is the safest
         image.save(ASSETS / f"{name}.bmp", "BMP")
         image.save(SHOTS / f"installer-{name}.png", "PNG")
         print(f"{name}: {image.width}×{image.height} → installer/assets/{name}.bmp")

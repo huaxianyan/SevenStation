@@ -50,7 +50,7 @@
     margin-bottom: 6px;
   }
 
-  /* ---------------- 图标样张 ---------------- */
+  /* ---------------- Icon samples ---------------- */
 
   .icon-sample { display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .icon-sample .size { font-size: 11px; color: var(--text-mute); font-variant-numeric: tabular-nums; }
@@ -70,7 +70,7 @@
   .strip .caption { font-size: 11px; color: var(--text-mute); min-width: 96px; }
   .strip.dark .caption, .strip.mid .caption { color: #b9b9c2; }
 
-  /* ---------------- 设置卡（三种排布） ---------------- */
+  /* ---------------- Settings card (three layouts) ---------------- */
 
   .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 
@@ -140,7 +140,7 @@
 <h1>Seven Station Control：图标统一 + 开关那两行排布</h1>
 <p class="lead">同一个 π 只画一次，深底与浅底是同一套几何；开关与分段控件的位置三种排法。</p>
 
-<!-- ============ 一、π 的同一套几何 ============ -->
+<!-- ============ 1. The same geometry as pi ============ -->
 <h2>一 · π 只有一套几何（深浅只换配色）</h2>
 <div class="card">
   <div class="row" style="align-items:flex-end">
@@ -190,7 +190,7 @@
   <p class="note">四版是同一组坐标，只换填充与描边；决定用哪一版之后，exe 图标、任务栏、托盘、标题栏小号 π 全部用这一份。</p>
 </div>
 
-<!-- ============ 二、缩到小尺寸后还认不认得出 ============ -->
+<!-- ============ 2. Still recognisable at small sizes ============ -->
 <h2>二 · 小尺寸对照（16 / 20 / 24 / 32 / 48）</h2>
 <div class="card">
   <div class="strip light">
@@ -214,7 +214,7 @@
   <p class="note">深色任务栏上不描边（浅底本身够分界）；浅色任务栏上靠那圈 5% 描边撑住边界，否则白底会糊在一起。</p>
 </div>
 
-<!-- ============ 三、和客户端并排 ============ -->
+<!-- ============ 3. Side by side with the client ============ -->
 <h2>三 · 标题栏里的小号 π 也用同一份</h2>
 <div class="card" style="margin-bottom:16px">
   <div class="strip light" style="padding:0;background:#fff;border:0">
@@ -242,7 +242,7 @@
   </div>
 </div>
 
-<!-- ============ 四、开关那两行 ============ -->
+<!-- ============ 4. The two switch rows ============ -->
 <h2>四 · 「开机自启 / 允许连接」三种排法（整宽，和真实窗口一样宽）</h2>
 
 <div class="option" style="margin-bottom:14px">

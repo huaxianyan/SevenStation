@@ -75,7 +75,7 @@ def main():
     console.save(r"E:\Dev\SevenStation\src\SevenStation.Control\icons\icon.ico",
                  sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
 
-    # 托盘单独一张：64 起步，任务栏缩放时不会糊
+    # Tray gets its own file: start at 64 so it does not blur when the taskbar scales
     tray = console.resize((64, 64), Image.LANCZOS)
     tray.save(r"E:\Dev\SevenStation\src\SevenStation.Control\icons\tray.png")
 
@@ -83,12 +83,12 @@ def main():
     client.save(r"E:\Dev\SevenStation\src\SevenStation.Desktop\icons\icon.ico",
                 sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)])
 
-    # Seven Station Core 网页界面里的空状态那枚 mark：亮色主题用深底、暗色主题用浅底，一张图一个主题
+    # The mark in the Core web UI empty state: dark background for the light theme, light for the dark theme, one file per theme
     webroot = r"E:\Dev\SevenStation\src\SevenStation.Core\wwwroot"
     client.resize((128, 128), Image.LANCZOS).save(webroot + r"\mark-light.png")
     console.resize((128, 128), Image.LANCZOS).save(webroot + r"\mark-dark.png")
 
-    # 预览：几个尺寸拼一张，改完顺手看一眼
+    # Preview: several sizes on one sheet, glance at it after changes
     sizes = (128, 64, 48, 32, 24, 16)
     row_height = 150
     preview = Image.new("RGB", (620, row_height * 2 + 20), (255, 255, 255))

@@ -5,7 +5,7 @@
 <title>版本与更新 · 原型 v2</title>
 <link rel="stylesheet" href="../src/SevenStation.Core/wwwroot/styles.css">
 <style>
-  /* 原型自己的排版：产品样式照抄，这里只补排版与几个新构件。 */
+  /* Prototype layout: product styles are copied; only layout and the few new pieces are added here. */
   body { margin: 0; padding: 26px 30px 60px; background: var(--page); color: var(--text); font-family: var(--font); }
   .proto-title { margin: 0 0 4px; font-size: calc(17px * var(--fs-ui)); font-weight: 600; }
   .proto-lede { margin: 0 0 22px; font-size: calc(12.5px * var(--fs-ui)); color: var(--text-mute); }
@@ -14,7 +14,7 @@
   .block > .why { margin: 0 0 12px; font-size: calc(12px * var(--fs-ui)); color: var(--text-faint); }
   .stage-row { display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; }
 
-  /* 主界面缩略：把真实的 shell 摆出来，只是尺寸收一点。 */
+  /* Main UI thumbnail: lay out the real shell, just a bit smaller. */
   .mini-window { width: 880px; height: 520px; border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; background: var(--card); }
   .mini-window .window { height: 100%; flex: 1; }
   .mini-window .sidebar { --sidebar-w: 232px; }
@@ -23,7 +23,7 @@
   .mini-window .msg { margin-bottom: 14px; }
   .mini-window .composer { padding: 10px 24px 16px; }
 
-  /* ① 更新提示条：贴着输入框上方的一条，不抢正文。 */
+  /* (1) Update strip: a line just above the composer, it must not fight the content. */
   .upd-strip {
     display: flex; align-items: center; gap: 10px;
     margin: 0 0 10px; padding: 8px 12px;
@@ -31,7 +31,7 @@
     border-radius: 10px; box-shadow: 0 2px 8px rgba(16, 16, 20, .04);
     font-size: calc(12.5px * var(--fs-ui)); color: var(--text-dim);
   }
-  /* 升级专用紫：只用在「有更新」这条线上，别扩散到别的控件。 */
+  /* Upgrade purple: only on the "update available" line, never spread to other controls. */
   :root { --upd: #7357e8; --upd-soft: color-mix(in oklab, var(--upd) 12%, transparent); }
   [data-theme="dark"] { --upd: #a78bfa; --upd-soft: color-mix(in oklab, var(--upd) 18%, transparent); }
 
@@ -47,8 +47,8 @@
   .upd-strip.done .upd-icon { color: var(--green); }
   @keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 
-  /* ② 侧栏上的「有更新」提示：数量徽标换成强调色的点 + 行内一行小字。 */
-  /* 右侧一簇：图标紧挨着数字，数字仍然跟其它行右对齐。 */
+  /* (2) Sidebar "update available": the count badge becomes an accent dot plus one small line of text. */
+  /* The cluster on the right: icon next to the number, the number stays right-aligned with other rows. */
   .nav-tail { margin-left: auto; display: flex; align-items: center; gap: 6px; }
   .nav-tail .nav-count { margin-left: 0; }
   .nav-item .nav-update { width: 16px; height: 16px; flex: 0 0 auto; color: var(--upd); }
@@ -459,13 +459,13 @@
 </div>
 
 <script>
-  // 原型专用：?theme=dark&palette=pine&fs=xl 用来快速看深色、配色与字号。
+  // Prototype only: ?theme=dark&palette=pine&fs=xl to preview dark, palettes and font sizes quickly.
   const query = new URLSearchParams(location.search);
   const theme = query.get('theme');
   const palette = query.get('palette');
   if (theme) document.documentElement.dataset.theme = theme;
   if (palette) document.documentElement.dataset.palette = palette;
-  // ?only=icons：只看图标候选，放大 2.5 倍，方便核对小尺寸形状。
+  // ?only=icons: only the icon candidates, 2.5x, to check the shape at small sizes.
   if (query.get('only') === 'icons') {
     document.querySelectorAll('.block').forEach((block) => {
       if (!block.querySelector('.icon-grid')) block.style.display = 'none';
@@ -475,7 +475,7 @@
     if (grid) grid.style.transform = 'scale(1.6)';
     if (grid) grid.style.transformOrigin = 'top left';
   }
-  // 每张图标候选卡片底部写一行几何核对：箭头墨迹中心 vs 圆心。
+  // Each candidate card prints a geometry check at the bottom: arrow ink centre vs circle centre.
   document.querySelectorAll('.icon-card').forEach((card) => {
     const svg = card.querySelector('.icon-big svg');
     const circle = svg.querySelector('circle');

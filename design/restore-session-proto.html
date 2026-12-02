@@ -31,7 +31,7 @@
   }
   .tag b { font-weight: 600; color: var(--text-mute); }
 
-  /* ---------- 侧栏（真界面 318px 的下半截） ---------- */
+  /* ---------- Sidebar (lower half of the real 318px panel) ---------- */
   .sidebar {
     width: 300px; padding: 10px; border-radius: var(--radius-card);
     background: var(--panel); border: 1px solid var(--border);
@@ -74,7 +74,7 @@
     background: var(--panel); font-size: 12px; color: var(--text-dim); white-space: nowrap;
   }
 
-  /* ---------- 选择器 P1：左列表右预览 ---------- */
+  /* ---------- Picker P1: list left, preview right ---------- */
   .dialog {
     width: 720px; border-radius: var(--radius-card); background: var(--card);
     border: 1px solid var(--border-strong); overflow: hidden;
@@ -139,7 +139,7 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn.ghost { border-color: var(--border); color: var(--text-mute); }
 
-  /* ---------- 选择器 P2：单栏、选中行展开 ---------- */
+  /* ---------- Picker P2: single column, the selected row expands ---------- */
   .dialog.narrow { width: 460px; }
   .narrow .dialog-body { display: block; height: 360px; overflow: hidden; }
   .narrow .list { width: auto; border-right: 0; }
@@ -149,7 +149,7 @@
   }
   .inline .facts { font-size: 11px; color: var(--text-faint); font-family: var(--mono); margin-top: 6px; }
 
-  /* ---------- 恢复之后 ---------- */
+  /* ---------- After restoring ---------- */
   .after { width: 620px; }
   .notice {
     display: flex; align-items: center; gap: 10px; padding: 9px 12px;
@@ -175,7 +175,7 @@
 <h1>从 agent 恢复会话</h1>
 <p class="lede">把 Pi 那边已经存在的会话找回来，恢复成对话库里的一段，接着往下聊。界面原型，先看形态，功能还没做。</p>
 
-<!-- ============ 一、入口三版 ============ -->
+<!-- ============ 1. Three entry points ============ -->
 <div class="block">
   <h2>一 · 入口放哪</h2>
   <p class="why">三种都可能，各自代价不同：常驻在侧栏最显眼但平时用不到；只在空态出现不打扰老用户，但会话多了就找不到。</p>
@@ -220,7 +220,7 @@
   </div>
 </div>
 
-<!-- ============ 二、选择器两版 ============ -->
+<!-- ============ 2. Two picker layouts ============ -->
 <div class="block">
   <h2>二 · 选择器</h2>
   <p class="why">Pi 那台机器上现在有 197 段会话，多数只有一两句，所以要能按工作区收起来、能搜；挑错了要能先看一眼再决定。</p>
@@ -305,7 +305,7 @@
   </div>
 </div>
 
-<!-- ============ 三、恢复之后 ============ -->
+<!-- ============ 3. After restoring ============ -->
 <div class="block">
   <h2>三 · 恢复之后</h2>
   <p class="why">恢复到列表里的那一段要能一眼看出是捡回来的历史，不是刚聊完的；点进去接着发消息就走 Seven Station Core 那边的新会话。</p>

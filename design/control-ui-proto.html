@@ -30,7 +30,7 @@
   .lead { color: #6b6b73; margin: 0 0 4px; }
   .hint { color: #8a8a92; font-size: 12px; margin: 8px 0 0; }
 
-  /* ---------------- 模拟窗口 ---------------- */
+  /* ---------------- Simulated window ---------------- */
   .win {
     width: 903px;
     background: var(--surface);
@@ -54,7 +54,7 @@
     font-size: 10px; color: #44444a;
   }
 
-  /* ---------------- 方案 A：扁平分栏 ---------------- */
+  /* ---------------- Option A: flat split ---------------- */
   .a-body { padding: 0 24px 0; }
 
   .a-status {
@@ -124,7 +124,7 @@
   }
   .foot .grow { flex: 1; }
 
-  /* ---------------- 方案 B：留卡片，但收边 ---------------- */
+  /* ---------------- Option B: keep cards, tighten edges ---------------- */
   .b-body { padding: 16px; background: var(--page); display: flex; flex-direction: column; gap: 10px; }
   .b-card {
     background: var(--surface);
@@ -150,7 +150,7 @@
 <h1>Seven Station Control 整体界面 · 用系统窗口边框之后重新排一版</h1>
 <p class="lead">上一版是给「无边框圆角窗口」设计的：卡片浮在灰底上、四角圆着。换成系统边框后那套就散了 —— 现在是整窗白底、分区靠细线，像系统设置页。</p>
 
-<!-- ================= 方案 A ================= -->
+<!-- ================= Option A ================= -->
 <h2>方案 A · 扁平分栏（整窗一块白，分区靠 1px 细线，不用圆角卡片）</h2>
 <div class="win">
   <div class="caption">
@@ -204,7 +204,7 @@
   </div>
 </div>
 
-<!-- ================= 方案 B ================= -->
+<!-- ================= Option B ================= -->
 <h2>方案 B · 保留卡片：页面灰底 + 白卡片，但圆角收到 6px、去掉多余描边</h2>
 <div class="win">
   <div class="caption">

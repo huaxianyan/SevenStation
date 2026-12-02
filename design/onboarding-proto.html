@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Seven Station · 原型：首次引导 / 设置 / 日志间距</title>
-<!-- 直接吃产品自己的样式表，看到的就是真界面 -->
+<!-- Use the product stylesheet directly, so what you see is the real UI -->
 <link rel="stylesheet" href="../src/SevenStation.Core/wwwroot/styles.css">
 <style>
   body { margin: 0; background: var(--page); font-family: var(--font); color: var(--text); }
@@ -14,7 +14,7 @@
   .win { width: 1240px; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card);
     overflow: hidden; display: flex; }
 
-  /* ---- 首次启动 ---- */
+  /* ---- First launch ---- */
   .onboard { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 70px 0; }
   .onboard-mark { width: 46px; height: 46px; border-radius: var(--radius-card); background: var(--accent);
     color: var(--on-accent); display: flex; align-items: center; justify-content: center; font-size: 22px; font-weight: 600; }
@@ -36,7 +36,7 @@
     background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 500; font-family: inherit; }
   .btn-primary.is-off { background: var(--active); border-color: var(--border-strong); color: var(--text-faint); }
 
-  /* ---- 设置页 ---- */
+  /* ---- Settings page ---- */
   .settings { flex: 1; padding: 26px 0; display: flex; justify-content: center; overflow: hidden; }
   .settings-inner { width: 760px; display: flex; flex-direction: column; gap: 14px; }
   .settings-title { font-size: 20px; font-weight: 600; color: var(--text); margin: 0; }
@@ -44,13 +44,13 @@
   .settings-inner .page-note { margin: 0; }
   .center-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
 
-  /* ---- 日志卡片 ---- */
+  /* ---- Log card ---- */
   .logs-row { display: flex; gap: 20px; align-items: flex-start; }
   .log-card { width: 382px; display: flex; flex-direction: column; gap: 8px; }
   .log-area { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm);
     padding: 10px 12px; font-family: var(--mono); font-size: 12px; line-height: 1.75; color: var(--text-dim); white-space: pre-wrap; }
   .gap-note { font-size: 12px; color: var(--text-mute); margin: 0; }
-  /* B 三版输入：都贴产品现有控件的度量 */
+  /* B: three composer versions, all matching existing control metrics */
   .row-edit { display: flex; align-items: center; gap: 12px; padding: 3px 0; }
   .row-edit .row-label { width: 76px; flex: none; font-size: 13px; color: var(--text-mute); }
   .row-edit input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border-strong);
@@ -78,7 +78,7 @@
 <body>
 <div class="proto">
 
-  <!-- ============ A 首次启动引导 ============ -->
+  <!-- ============ A: first-launch guide ============ -->
   <div>
     <p class="proto-label">A · 首次启动（什么都没配）</p>
     <p class="proto-title">整窗只有一件事：连上 Seven Station Core。连不上就进不去主界面。</p>
@@ -113,7 +113,7 @@
     </div>
   </div>
 
-  <!-- ============ A2 引导失败态 ============ -->
+  <!-- ============ A2: guide failure state ============ -->
   <div>
     <p class="proto-label">A2 · 同一个页面，连接失败时</p>
     <p class="proto-title">失败只占一行，不弹窗、不跳页；「开始使用」保持不可点。</p>
@@ -147,7 +147,7 @@
     </div>
   </div>
 
-  <!-- ============ B 设置页（三版输入） ============ -->
+  <!-- ============ B: settings page (three composer versions) ============ -->
   <div>
     <p class="proto-label">B · 设置页（已配置）—— 输入框三种写法，挑一个</p>
     <p class="proto-title">同一张卡片，只换输入那两行的做法。右边都留了 10px 的日志间距版本在最后一节。</p>
@@ -210,7 +210,7 @@
     </div>
   </div>
 
-  <!-- ============ C 日志卡片：按钮位置三版 ============ -->
+  <!-- ============ C: log card, three button positions ============ -->
   <div>
     <p class="proto-label">C · 日志卡片（按钮位置三版并排）</p>
     <p class="proto-title">同一张卡，只挪「读最近日志」的位置。</p>

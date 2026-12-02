@@ -64,14 +64,14 @@
   .variant-label { font-size: 12.5px; color: var(--text-soft); }
   .variant-label b { color: var(--text); font-weight: 600; }
 
-  /* ---------------- 窗口 ---------------- */
+  /* ---------------- Window ---------------- */
   .win {
     width: 720px;
     height: 626px;
     display: flex;
     flex-direction: column;
     background: var(--panel);
-    /* 窗口自己起一层文字色，深色变体才不会继承外层的深字。 */
+    /* The window sets its own text colour, so the dark variant does not inherit dark text from outside. */
     color: var(--text);
     border-radius: 12px;
     overflow: hidden;
@@ -122,7 +122,7 @@
     overflow: hidden;
   }
 
-  /* ---------------- 状态卡 ---------------- */
+  /* ---------------- Status cards ---------------- */
   .status-card {
     flex: none;
     display: flex;
@@ -146,7 +146,7 @@
   .status-sub { margin-top: 3px; font-size: 12px; color: var(--text-mute); }
   .status-actions { display: flex; gap: 8px; }
 
-  /* ---------------- 按钮 ---------------- */
+  /* ---------------- Buttons ---------------- */
   .btn {
     padding: 7px 13px;
     border: 0;
@@ -181,7 +181,7 @@
   .link:hover { color: var(--text); }
   .link + .link { margin-left: 12px; }
 
-  /* ---------------- 卡片与行 ---------------- */
+  /* ---------------- Cards and rows ---------------- */
   .card {
     flex: none;
     padding: 14px 16px;
@@ -210,7 +210,7 @@
   .row .value.mono { font-family: var(--mono); font-size: 12px; }
   .row .actions { flex: none; display: flex; align-items: center; }
 
-  /* ---------------- 开关 ---------------- */
+  /* ---------------- Switches ---------------- */
   .switch {
     flex: none;
     width: 34px; height: 20px;
@@ -224,7 +224,7 @@
   .switch.on { background: var(--accent); justify-content: flex-end; }
   .switch i { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
 
-  /* ---------------- 分段 ---------------- */
+  /* ---------------- Segments ---------------- */
   .seg {
     display: flex;
     gap: 2px;
@@ -248,7 +248,7 @@
     box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 
-  /* ---------------- 日志 ---------------- */
+  /* ---------------- Log ---------------- */
   .logs {
     margin: 6px 0 0;
     padding: 9px 11px;
@@ -285,7 +285,7 @@
 
 <div class="grid">
 
-  <!-- ============ A 运行中 ============ -->
+  <!-- ============ A: running ============ -->
   <div class="variant">
     <div class="variant-label"><b>A</b> · 运行中（服务模式）</div>
     <div class="win">
@@ -358,7 +358,7 @@
     </div>
   </div>
 
-  <!-- ============ B 已停止 ============ -->
+  <!-- ============ B: stopped ============ -->
   <div class="variant">
     <div class="variant-label"><b>B</b> · 已停止</div>
     <div class="win">
@@ -429,7 +429,7 @@
     </div>
   </div>
 
-  <!-- ============ C 便携模式 ============ -->
+  <!-- ============ C: portable mode ============ -->
   <div class="variant">
     <div class="variant-label"><b>C</b> · 便携测试版（没装服务）</div>
     <div class="win">
@@ -497,7 +497,7 @@
     </div>
   </div>
 
-  <!-- ============ D 深色 ============ -->
+  <!-- ============ D: dark ============ -->
   <div class="variant">
     <div class="variant-label"><b>D</b> · 运行中的深色版</div>
     <div class="win" data-theme="dark">
