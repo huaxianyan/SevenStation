@@ -315,16 +315,19 @@
   }
   .field:focus { outline: none; box-shadow: inset 0 0 0 1px var(--text-faint); }
   .dlg-note { margin: 2px 0 12px; font-size: 11.5px; line-height: 1.65; color: var(--text-mute); }
-  .result { padding: 14px 0 6px; border-top: 1px solid var(--border); }
+  .result { padding: 12px 0 4px; border-top: 1px solid var(--border); }
   .qr-panel {
     display: flex;
+    flex: none;
     justify-content: center;
-    padding: 10px;
-    margin-bottom: 12px;
+    padding: 12px;
+    margin-bottom: 10px;
     border-radius: 10px;
     background: #fff;
   }
-  .qr-panel svg { display: block; width: 150px; height: 150px; }
+  /* 200 px keeps every module at roughly 5 px for a token URL, which scans from normal phone
+     distance; 150 px was dense enough that phones would not lock on. */
+  .qr-panel svg { display: block; width: 200px; height: 200px; }
   .copy-row { display: flex; align-items: center; gap: 10px; min-height: 30px; }
   .copy-label { flex: none; width: 40px; font-size: 12.5px; color: var(--text-mute); }
   .copy-value {
@@ -447,7 +450,7 @@
       <h3>添加设备</h3>
       <button class="dlg-close" id="deviceCloseX" title="关闭">&#215;</button>
     </div>
-    <p class="dlg-lead">给这台设备单独发一个令牌。丢了就在下面移除这一条，别的设备不受影响。</p>
+    <p class="dlg-lead" id="deviceLead">给这台设备单独发一个令牌。丢了就在下面移除这一条，别的设备不受影响。</p>
 
     <div class="dlg-body">
       <div class="summary" id="deviceSummaryRow" hidden>
@@ -876,6 +879,8 @@
       el('deviceLanHint').hidden = true;
       el('deviceSummaryText').textContent = device.name + ' · ' + base.replace(/\/$/, '');
       el('deviceSummaryRow').hidden = false;
+      // The QR code needs the height more than the intro text does once a token exists.
+      el('deviceLead').hidden = true;
       el('deviceCreate').hidden = true;
       el('deviceDone').hidden = false;
       el('deviceResult').scrollIntoView({ block: 'nearest' });
