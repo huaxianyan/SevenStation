@@ -1,5 +1,3 @@
-/* SevenStation —— 浅色两栏：侧栏独立成面板，主区一条面包屑 + 内容 + 输入卡片。 */
-
 :root {
   color-scheme: light;
 
@@ -17,8 +15,7 @@
   --text-mute: #8a8a92;
   --text-faint: #a9a9b1;
 
-  /* 字号倍率：外观设置里按区域各选一档（appearance.js 写在 <html> 上）。
-     所有 font-size 都写成 calc(原值 * var(--fs-区域))，改这三个就够了。 */
+  /* Font scale: one level per region, written by appearance.js on <html>. Every font-size is calc(px * var(--fs-region)), so changing these is enough. */
   --fs-body: 1;
   --fs-work: 1;
   --fs-ui: 1;
@@ -30,12 +27,11 @@
   --link: #2f54c9;
   --green: #189a4a;
   --danger: #cf3b3b;
-  /* 升级专用色：只出现在「有新版」这条线上，不拿去染按钮和导航选中。 */
+  /* Upgrade accent: only on the "update available" line, never on buttons or nav selection. */
   --upd: #7357e8;
   --upd-soft: color-mix(in oklab, var(--upd) 10%, var(--card));
   --upd-line: color-mix(in oklab, var(--upd) 26%, var(--border));
 
-  /* 用户气泡：默认跟随强调色，另给两档固定绿。亮色档在下面按主题覆盖。 */
   --bubble-user: color-mix(in oklab, var(--accent) 13%, var(--card));
   --bubble-user-line: transparent;
   --bubble-user-inner: rgba(255, 255, 255, .66);
@@ -53,8 +49,6 @@
   --mono: "Cascadia Mono", "Consolas", "SFMono-Regular", ui-monospace, monospace;
 }
 
-
-/* 用户气泡的三档：跟随主题（tint）/ 微信绿（wechat）/ 薄荷（mint）。 */
 :root[data-bubble="wechat"] {
   --bubble-user: #d7f0c4;
   --bubble-user-line: rgba(42, 92, 40, .14);
@@ -65,8 +59,7 @@
   --bubble-user-line: rgba(40, 92, 74, .12);
 }
 
-/* 主题与配色：<html data-theme="light|dark" data-palette="paper|sand|mist|pine">。
-   中性色由主题决定，配色只覆盖底色、卡片、文字与强调。 */
+/* Themes and palettes: <html data-theme="light|dark" data-palette="paper|sand|mist|pine">. The theme picks the neutrals, the palette only overrides surfaces, cards, text and accent. */
 :root[data-theme="dark"] {
   color-scheme: dark;
 
@@ -86,9 +79,9 @@
 
   --accent: #ecedf0;
   --accent-soft: #2a2d33;
-  /* 深色下强调色是浅的，上面的字得反过来用深墨色（开关旋钮靠这个）。 */
+  /* On dark the accent is light, so anything on it must be dark ink (the switch knob relies on this). */
   --on-accent: #14161a;
-  /* 发送键在深色下是深底 + 一圈亮描边，主操作靠这圈线认，不靠浅色底。 */
+  /* Send button on dark: dark fill plus a bright ring. The ring is what identifies it, not a light surface. */
   --send-ring: #55595f;
 
   --bubble-user: color-mix(in oklab, var(--accent) 16%, var(--card));
@@ -209,7 +202,6 @@
   --accent-soft: #1c2a22;
 }
 
-/* 外观设置那一张卡 */
 .appearance-block { display: flex; flex-direction: column; gap: 10px; }
 
 .seg {
@@ -245,8 +237,7 @@
   align-items: center;
   gap: 7px;
   padding: 5px 12px;
-  /* 描边用内阴影画：1 px 真 border 在 125% 缩放下会在圆弧上留台阶。
-     但 border 必须显式归零，否则按钮会退回浏览器默认的 outset 边框。 */
+  /* Outline is an inset shadow: a real 1px border leaves a seam on curves at 125% scaling. border must still be reset explicitly, otherwise buttons fall back to the default outset border. */
   border: 0;
   box-shadow: inset 0 0 0 1px var(--border-strong);
   border-radius: var(--radius-pill);
@@ -302,16 +293,14 @@ button { cursor: pointer; }
 ::-webkit-scrollbar-thumb:hover { background: #bcbcc4; background-clip: content-box; }
 ::-webkit-scrollbar-track { background: transparent; }
 
-/* ---------------------------------------------------------------- *
- * 外壳
- * ---------------------------------------------------------------- */
+/* ---- Shell ---- */
 
 .stage {
   height: 100%;
   display: flex;
 }
 
-/* 贴边显示，不在窗口里再套一层带圆角和阴影的框。 */
+/* Flush layout: no extra rounded, shadowed frame inside the window. */
 .window {
   position: relative;
   flex: 1;
@@ -321,9 +310,7 @@ button { cursor: pointer; }
   background: var(--card);
 }
 
-/* ---------------------------------------------------------------- *
- * 侧栏
- * ---------------------------------------------------------------- */
+/* ---- Sidebar ---- */
 
 .sidebar {
   width: var(--sidebar-w);
@@ -343,7 +330,6 @@ button { cursor: pointer; }
   pointer-events: none;
 }
 
-/* 收起键贴在侧栏右上角；收起后展开键挪到主区左上角。 */
 .sidebar-head {
   display: flex;
   align-items: center;
@@ -354,7 +340,6 @@ button { cursor: pointer; }
 .sidebar-head .icon-btn { width: 30px; height: 30px; background: var(--card); }
 .sidebar-head .icon-btn:hover { background: var(--card); box-shadow: 0 1px 2px rgba(16, 16, 20, .06); }
 
-/* 「新建对话」旁边常驻的恢复按钮：平时只要一个图标位，不占侧栏的第二行。 */
 .new-row { display: flex; gap: 6px; align-items: stretch; margin-bottom: 6px; }
 .new-row .new-thread { margin-bottom: 0; }
 .new-restore {
@@ -434,7 +419,6 @@ button { cursor: pointer; }
 
 .nav-tail .nav-count { margin-left: 0; }
 
-/* 侧栏「扩展」那行右边的升级标记：图标在数字左边，数字仍然贴右边。 */
 .nav-update {
   display: flex;
   align-items: center;
@@ -634,7 +618,6 @@ button { cursor: pointer; }
   cursor: pointer;
 }
 
-/* 指示器单独占一列，文字整体缩进去对齐。 */
 .session-gutter {
   flex: 0 0 11px;
   display: flex;
@@ -649,7 +632,6 @@ button { cursor: pointer; }
   background: var(--border-strong);
 }
 
-/* 跑完的对话是绿的；灰色只留给还没开始的空对话。 */
 .session-dot.is-ready { background: var(--green); }
 
 .session-spin {
@@ -688,7 +670,6 @@ button { cursor: pointer; }
   transition: opacity .12s;
 }
 
-/* 悬浮时「几分钟前」淡出，同一位置换成删除键。 */
 .session-item:hover .time { opacity: 0; }
 
 .session-item .row2 {
@@ -758,9 +739,7 @@ button { cursor: pointer; }
 .conn.ok { color: var(--green); }
 .conn.off { color: var(--danger); }
 
-/* ---------------------------------------------------------------- *
- * 主区
- * ---------------------------------------------------------------- */
+/* ---- Main ---- */
 
 .main {
   position: relative;
@@ -820,8 +799,7 @@ button { cursor: pointer; }
   gap: 8px;
 }
 
-/* 自己画的窗口按钮：贴着右上角，跟顶栏同高。 */
-/* 输入框旁的上下文圆环：只有一圈比例，数字在提示里（顶栏那行小字保留作精确值）。 */
+/* Context ring next to the composer: ratio only, the exact number lives in the tooltip. */
 .ctx-ring svg { width: 18px; height: 18px; transform: rotate(-90deg); }
 .ctx-ring circle { fill: none; stroke-width: 2.6; }
 .ctx-ring-track { stroke: color-mix(in oklab, var(--text-mute) 34%, transparent); }
@@ -859,7 +837,6 @@ button { cursor: pointer; }
 }
 
 .icon-btn:hover { background: var(--accent-soft); color: var(--text); }
-/* 向上那颗到了最上层就没地方可去：看着就不该能点（Files 面板头部）。 */
 .icon-btn[disabled] { opacity: .3; cursor: default; }
 .icon-btn[disabled]:hover { background: transparent; color: var(--text-mute); }
 .icon-btn.small { width: 22px; height: 22px; border-radius: 6px; }
@@ -880,14 +857,12 @@ button { cursor: pointer; }
 
 .ghost-btn.small { padding: 3px 9px; font-size: calc(12px * var(--fs-ui)); }
 
-/* 对话顶部：上面还有更早的消息时出现，一页一页往上取 */
 .older-row {
   display: flex;
   justify-content: center;
   padding: 10px 0 14px;
 }
 .older-row .ghost-btn { color: var(--text-mute); }
-
 
 .topbar .ghost-btn {
   border-color: transparent;
@@ -917,7 +892,7 @@ button { cursor: pointer; }
   padding: 14px 0 8px;
 }
 
-/* 底留空放在滚动内容自己身上：滚到底才看得见，往上翻时不占视口。 */
+/* Bottom padding sits on the scroller itself, so it only shows when scrolled to the end. */
 .thread-inner {
   max-width: var(--col-w);
   margin: 0 auto;
@@ -927,16 +902,11 @@ button { cursor: pointer; }
   gap: 4px;
 }
 
-/* ---------------------------------------------------------------- *
- * 消息
- * ---------------------------------------------------------------- */
+/* ---- Messages ---- */
 
 .msg { display: flex; flex-direction: column; gap: 8px; }
 
-/*
- * 用户消息：右对齐的气泡，跟助手整行的正文分开。
- * 正文自己会带段落和 <br />，气泡不需要 pre-wrap；留着它会把模板里的缩进渲染成空行。
- */
+/* User messages: right-aligned bubble, separate from the assistant full-width text. The text brings its own paragraphs and <br />; pre-wrap would render the template indentation as blank lines. */
 .msg.user {
   align-items: flex-end;
   margin: 6px 0 2px;
@@ -954,7 +924,6 @@ button { cursor: pointer; }
   word-break: break-word;
 }
 
-/* 气泡里的代码仍要看出是代码，但不再是一整块灰卡片。 */
 .msg.user .md pre,
 .msg.user .md code {
   background: var(--bubble-user-inner);
@@ -1014,7 +983,7 @@ button { cursor: pointer; }
 .md a { color: var(--link); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
 
-/* 路径不像网址那样有彩色跳转的意味，用虚线下划线说明「可以点」。 */
+/* A path is not a link in the usual sense: a dotted underline says "clickable" without the link colour. */
 .md .link-path {
   color: inherit;
   border-bottom: 1px dashed color-mix(in oklab, currentColor 45%, transparent);
@@ -1026,8 +995,7 @@ button { cursor: pointer; }
   border-bottom-color: currentColor;
 }
 
-/* 路径链接上的右键菜单。浏览器自带的「在新窗口中打开链接 / 将链接另存为 / 复制链接」
-   对文件路径没有意义（href 是 #），所以在路径链接上换掉。 */
+/* Context menu on path links. The browser menu (open in new window / save link as / copy link) is meaningless for file paths (href is #), so it is replaced here. */
 .ctx-menu {
   position: fixed;
   z-index: 80;
@@ -1093,7 +1061,6 @@ button { cursor: pointer; }
   white-space: pre-wrap;
 }
 
-/* ── 过程区：一行一步，左边图标说种类，中间一句摘要，右边一个状态记号 ── */
 .st-item { display: block; }
 
 .st-row {
@@ -1126,7 +1093,7 @@ button { cursor: pointer; }
 .st-name { flex: none; font-size: calc(13px * var(--fs-work)); color: var(--text-dim); }
 .st-count { flex: none; font-size: calc(12px * var(--fs-work)); color: var(--text-mute); }
 
-/* 悬停才露出「详情」：让「这行能点」这件事看得见，平时又不占地方。 */
+/* Details appear on hover: makes "this row is clickable" visible without taking space. */
 .st-open {
   flex: none;
   opacity: 0;
@@ -1158,7 +1125,6 @@ button { cursor: pointer; }
 .st-sum.is-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 .st-sum.is-link:hover { color: var(--text); }
 
-/* 状态只要一个记号，不写字。 */
 .st-state {
   flex: none;
   width: 14px;
@@ -1196,7 +1162,7 @@ button { cursor: pointer; }
   word-break: break-word;
 }
 
-/* 改动前后用一点底色区分，比一大段 JSON 好认。 */
+/* Diff lines get a tint; reads faster than a wall of JSON. */
 .st-code.is-removed {
   background: color-mix(in oklab, var(--danger) 9%, transparent);
   border-radius: 5px;
@@ -1211,12 +1177,10 @@ button { cursor: pointer; }
 
 .st-code.err-text { color: var(--danger); }
 
-/* ── 步骤详情：点一行，它下面直接展开这条的全部内容 ──
-   放在过程区自己的滚动框里，长输出在里面滚，不会把整轮撑变形。 */
+/* Step detail: clicking a row expands its full content underneath. It lives inside the work scroller, so long output never stretches the turn. */
 .st-item.is-open { background: color-mix(in oklab, var(--panel) 60%, transparent); border-radius: 8px; }
 
-/* 详情自己不再滚动：整个过程区只有 `.work-body` 一个滚动框。
-   以前是「对话 / 过程区 / 详情 / 输出块」四层各滚各的，滚轮到底在滚哪个全靠猜。 */
+/* The detail does not scroll on its own: only .work-body does. Previously four layers scrolled independently and the wheel target was a guess. */
 .st-more {
   margin: 2px 0 6px 26px;
   padding: 10px 12px 12px;
@@ -1241,7 +1205,6 @@ button { cursor: pointer; }
 .st-more-meta .is-aborted { color: var(--text-faint); }
 .st-more-cwd { font-family: var(--mono); font-size: calc(11px * var(--fs-work)); }
 
-/* 合并起来的那一组：每条之间用一条细线加一行时间隔开。 */
 .st-more-tag {
   margin: 12px 0 5px;
   padding-top: 9px;
@@ -1253,7 +1216,7 @@ button { cursor: pointer; }
 
 .st-more-tag:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 
-/* 思考是散文，用正文字体、按宽度换行；不复用 .st-code 的等宽。 */
+/* Thinking is prose: body font, wraps by width, not the monospace of .st-code. */
 .st-more-code {
   margin: 0;
   padding: 9px 11px;
@@ -1280,10 +1243,7 @@ button { cursor: pointer; }
 .st-more .st-code.is-removed,
 .st-more .st-code.is-added { box-shadow: none; }
 
-
-/* ---------------------------------------------------------------- *
- * 空状态
- * ---------------------------------------------------------------- */
+/* ---- Empty state ---- */
 
 .empty {
   display: flex;
@@ -1293,8 +1253,7 @@ button { cursor: pointer; }
   gap: 10px;
 }
 
-/* 空状态这枚就是应用图标本身，别用字体拼。
-   亮色主题给深底那张，暗色主题给浅底那张（浅底那张带描边，暗背景上才看得见）。 */
+/* The mark is the app icon itself, not assembled from glyphs. Light theme gets the dark-tile variant, dark theme the light one (which carries an outline so it reads on a dark background). */
 .app-mark {
   width: 46px;
   height: 46px;
@@ -1353,9 +1312,7 @@ button { cursor: pointer; }
   color: var(--text-mute);
 }
 
-/* ---------------------------------------------------------------- *
- * 输入区
- * ---------------------------------------------------------------- */
+/* ---- Composer ---- */
 
 .composer {
   position: relative;
@@ -1389,11 +1346,11 @@ button { cursor: pointer; }
   transition: opacity .12s ease;
 }
 
-/* :hover 只兜底；流式重建之后靠 .is-hover（指针位置记在 app 层）把状态补回来。 */
+/* :hover is the fallback; after a streaming rebuild .is-hover (pointer position tracked in app) restores it. */
 .code-block:hover .code-copy,
 .code-block.is-hover .code-copy { opacity: 1; }
 
-/* 流式重建后把 hover 补回的那一帧：不要淡入，直接亮着。 */
+/* The frame where hover is restored after a rebuild: no fade-in, straight to visible. */
 .code-block.is-hover-instant .code-copy { transition: none; }
 
 .dir-picker { width: min(560px, 92vw); }
@@ -1454,8 +1411,6 @@ button { cursor: pointer; }
 
 .path-row input { flex: 1; min-width: 0; }
 
-/* 右侧的整块页面：设置 / 技能 / 扩展。跟对话正文同一块位置，不叠弹窗。 */
-
 .page {
   flex: 1;
   min-height: 0;
@@ -1486,7 +1441,6 @@ button { cursor: pointer; }
   letter-spacing: -0.01em;
 }
 
-/* 设置页里可编辑的行：标签与输入同一行，输入用与弹窗输入框同一套度量。 */
 .row-edit { display: flex; align-items: center; gap: 12px; padding: 3px 0; }
 .row-edit .row-label { width: 76px; flex: none; font-size: calc(13px * var(--fs-ui)); color: var(--text-mute); }
 .row-edit input {
@@ -1503,7 +1457,6 @@ button { cursor: pointer; }
 }
 .row-edit input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 197, 246, .35); }
 
-/* 卡片标题和右侧动作同一行（日志卡片用它放「读最近日志」）。 */
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card-head h3 { margin: 0; }
 .card-head .ghost-btn { padding: 3px 9px; font-size: calc(12px * var(--fs-ui)); }
@@ -1515,7 +1468,7 @@ button { cursor: pointer; }
   color: var(--text-mute);
 }
 
-/* 卡片里的说明与下面的内容之间留点气，不然「只影响这台设备…」会贴着第一行标签。 */
+/* Breathing room between a card note and the content below it. */
 .page-card > .page-note:not(:last-child) { margin-bottom: 8px; }
 
 .page-note.warn { color: color-mix(in oklab, #c8891a 80%, var(--text)); }
@@ -1541,13 +1494,11 @@ button { cursor: pointer; }
   gap: 14px;
   padding: 5px 0;
   font-size: calc(13px * var(--fs-ui));
-  /* 字号调大之后标签会挤成两行（「Seven Station Core」断成两截）：
-     标签不换行、不收缩，值占剩下的宽度并在放不下时自己折行。 */
+  /* At larger font sizes labels wrapped onto two lines ("Seven Station Core" split in half): labels never wrap or shrink, the value takes the rest and wraps on its own. */
   align-items: baseline;
 }
 
-/* 标签给个最小宽度但不写死：字号调大之后「Seven Station Core」会被 92px 挤成两行。
-   值不再截断成省略号——放不下就自己折行，宁可高一点也别吞字。 */
+/* Labels get a minimum width, not a fixed one: at larger sizes "Seven Station Core" was squeezed into 92px. Values no longer truncate with an ellipsis: they wrap rather than losing characters. */
 .kv-key {
   flex: none;
   min-width: 92px;
@@ -1647,7 +1598,6 @@ button { cursor: pointer; }
 .badge-warn { background: color-mix(in oklab, #c8891a 14%, transparent); color: color-mix(in oklab, #c8891a 78%, var(--text)); }
 .badge-update { background: var(--upd-soft); border: 1px solid var(--upd-line); color: var(--upd); }
 
-/* 页面模式下顶栏只留标题和展开边栏的按钮。 */
 .main.is-page .controls > *:not(#sidebarToggle) { display: none !important; }
 .main.is-page .crumbs { display: none !important; }
 
@@ -1720,7 +1670,6 @@ button { cursor: pointer; }
 .md li > ul,
 .md li > ol { margin: 4px 0; }
 
-/* 工作过程：一根横线中间放摘要，步骤在下面平铺，没有卡片边框。 */
 .work {
   margin: 0;
   border: 0;
@@ -1752,7 +1701,7 @@ button { cursor: pointer; }
 
 .work-head:hover .work-title { color: var(--text-dim); }
 
-/* 过程区自己滚：长了不把整轮撑高，也不影响下面的正文。 */
+/* The work panel scrolls on its own: long runs neither stretch the turn nor push the text below. */
 .work-scroll { position: relative; }
 
 .work-body {
@@ -1762,7 +1711,7 @@ button { cursor: pointer; }
   scrollbar-gutter: stable;
 }
 
-/* 翻上去之后顶部渐隐一下，暗示上面还有内容。 */
+/* Fade the top edge once scrolled, hinting there is more above. */
 .work-scroll.is-scrolled::before {
   content: "";
   position: absolute;
@@ -1773,7 +1722,6 @@ button { cursor: pointer; }
   background: linear-gradient(var(--card), transparent);
 }
 
-/* 不在最下面时浮出来的「回到最新」。 */
 .work-latest {
   position: absolute;
   left: 50%;
@@ -1821,36 +1769,32 @@ button { cursor: pointer; }
 
 .work-body { border-top: 0; padding: 0 0 8px; }
 
-/* 跑完展开看历史时可以很长，限个高，别把正文顶出屏幕。 */
+/* Expanded history can get very long; cap the height so it does not push the answer off screen. */
 .work-body { max-height: 320px; overflow-y: auto; }
 
 .work.is-collapsed .work-body { display: none; }
 
-/* ── 过程区展开样式（prefs.workFlat）：思考与工具内容直接铺开，
-   不套摘要行 + 详情面板；代码框是唯一嵌套层，限高内滚。 ── */
+/* ---- Flat work style (prefs.workFlat): thinking and tool output laid out directly, no summary row plus detail panel. Code blocks are the only nested layer and scroll inside. ---- */
 .work.is-flat .work-body {
   max-height: none;
   overflow-y: visible;
   padding: 0 0 10px;
 }
 
-/* 步骤之间留一点空，行头不再当按钮。 */
 .st-item.st-flat { margin: 2px 0 10px; }
 .st-item.st-flat:last-child { margin-bottom: 0; }
 
 .st-item.st-flat .st-row {
   cursor: pointer;
-  /* 内容与正文左对齐：内边距留在里面，靠负 margin 把 hover 背景撑出去。 */
+  /* Content aligns with the body text: padding stays inside, a negative margin extends the hover background. */
   margin: 0 -8px;
   padding: 4px 8px;
 }
 .st-item.st-flat .st-row:hover { background: var(--active); }
 .st-item.st-flat.is-collapsed { margin-bottom: 4px; }
 
-/* 行尾的「详情」悬停标签不要了。 */
 .st-item.st-flat .st-open { display: none; }
 
-/* 收起的步骤只留行头，行尾一个向右箭头示意可展开（与折叠头同一语言）。 */
 .st-item.st-flat .st-row::after {
   content: '▾';
   flex: none;
@@ -1860,25 +1804,21 @@ button { cursor: pointer; }
 .st-item.st-flat.is-collapsed .st-row::after { content: '▸'; }
 .st-item.st-flat.is-collapsed { margin-bottom: 4px; }
 
-/* 思考：正文式文本区，同字号稍浅色，不进框，左边缘与正文对齐。 */
 .st-flat-think {
   margin: 2px 0 0;
   padding: 0;
   font-family: var(--font);
   font-size: calc(14px * var(--fs-body));
   line-height: 1.75;
-  /* 思考用偏淡的灰与正文拉开距离，别用斜体：斜体正文读起来费劲。 */
+  /* Muted grey separates thinking from body text. No italics: long CJK runs in italic are tiring to read. */
   color: var(--text-mute);
   white-space: pre-wrap;
   word-break: break-word;
 }
 
-/* 设置里的「思考用斜体」，只在展开样式下出现。 */
 .st-flat-think.is-italic { font-style: italic; }
 
-/* 工具内容：行头下面的代码框，唯一嵌套层，限高内滚。
-   框体与折叠样式的 .st-more-code 同语言：--card 底 + 内描边 + 圆角，
-   这样命令/输出一眼能看出是「内容块」而不是正文。 */
+/* Tool content: the code box under the row, the only nested layer. Same visual language as .st-more-code in the collapsed style (--card fill, inner outline, rounded), so commands read as content blocks rather than prose. */
 .st-flat-block {
   margin: 4px 0 0;
   max-height: 60vh;
@@ -1890,11 +1830,9 @@ button { cursor: pointer; }
   box-shadow: inset 0 0 0 1px var(--border);
 }
 
-/* 展开样式下的字号：与对话正文一致（折叠样式用的是 --fs-work）。
-   行头沿用过程区图标的 13px，但字色随正文；标签、代码块内文字用正文号。 */
+/* Flat style type scale matches the conversation body (the collapsed style uses --fs-work). Row headers keep the 13px icon scale but take body colour; labels and code use body size. */
 .st-item.st-flat .st-name { font-size: calc(13.5px * var(--fs-body)); color: var(--text-dim); }
-/* 展开的行头不带摘要：内容已经在下面铺开了，再摘一遍就是重复。
-   收起时（内容块隐藏）才需要摘要来交代这条在干什么。 */
+/* Open rows show no summary: the content is right below, so repeating it is noise. The summary only matters when the block is collapsed. */
 .st-item.st-flat:not(.is-collapsed) .st-sum { display: none; }
 .st-item.st-flat .st-sum { font-size: calc(13px * var(--fs-body)); }
 .st-item.st-flat .st-sum.mono { font-size: calc(12.5px * var(--fs-body)); }
@@ -1905,12 +1843,11 @@ button { cursor: pointer; }
   line-height: 1.6;
 }
 
-/* 框内已有底色，代码段不再各自带背景；label 与内容之间留一点空。 */
 .st-flat-block .st-label { margin-bottom: 4px; }
 .st-flat-block .st-code { margin-bottom: 8px; }
 .st-flat-block .st-code:last-child { margin-bottom: 0; }
 
-/* 思考不折叠：折叠头收起时它跟兄弟节点一起隐藏，自己没有独立折叠态。 */
+/* Thinking does not collapse on its own: it hides with its siblings when the group footer collapses. */
 
 .completions {
   margin-bottom: 8px;
@@ -1979,7 +1916,7 @@ body.dragging .composer-box {
   --files-w: min(460px, 62%);
 }
 
-/* 文件面板占位时把正文整体让开，别压在输入框上面 */
+/* With the file panel open, shift the body aside instead of covering the composer. */
 .main.files-open .topbar,
 .main.files-open .content,
 .main.files-open .terminal,
@@ -2036,7 +1973,6 @@ body.dragging .composer-box {
 
 .jump-bottom:hover { color: var(--text); }
 
-
 .image-zoom {
   position: fixed;
   inset: 0;
@@ -2078,7 +2014,7 @@ body.dragging .composer-box {
   border-bottom: 1px solid var(--border);
 }
 
-/* 关闭与上一级贴成一组摆左边：两头各一个按钮时，手滑会把「上一层」当成关闭。 */
+/* Close and go-up are grouped on the left: with one button at each end, a slip turns "up" into "close". */
 .files-nav {
   display: flex;
   align-items: center;
@@ -2098,10 +2034,9 @@ body.dragging .composer-box {
   white-space: nowrap;
 }
 
-/* 路径本身也能点：点哪一段就回到那一级（跟资源管理器地址栏一样）。 */
 .files-crumb {
   flex: 0 1 auto;
-  /* 长路径时前面的段会被压，给个下限：只留「ap…」这种两三个字比「a…」有用。 */
+  /* Long paths squash earlier segments; keep a floor so "ap…" stays more useful than "a…". */
   min-width: calc(30px * var(--fs-ui));
   padding: 1px 3px;
   border: 0;
@@ -2116,7 +2051,7 @@ body.dragging .composer-box {
 
 .files-crumb:hover { background: var(--active); color: var(--text); }
 .files-crumb.sep { flex: 0 0 auto; min-width: 0; padding: 0; color: var(--text-mute); }
-/* 当前这一级不参与压缩：挤的时候先挤前面的。 */
+/* The current level never squashes: earlier segments give way first. */
 .files-crumb.current { flex: 0 0 auto; max-width: 100%; color: var(--text); font-weight: 600; }
 
 .files-body {
@@ -2263,7 +2198,7 @@ body.dragging .composer-box {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-card);
   padding: 15px 16px 13px;
-  /* 常驻一层灰影，把输入卡片从页面底色上抬起来；聚焦时叠蓝色光环，灰影不撒。 */
+  /* A permanent soft shadow lifts the composer off the page; focus adds a ring without dropping it. */
   box-shadow:
     0 1px 2px rgba(16, 18, 24, .05),
     0 8px 20px -10px rgba(16, 18, 24, .22);
@@ -2374,17 +2309,13 @@ body.dragging .composer-box {
 }
 
 .pill-select:hover { background-color: var(--active); color: var(--text); }
-/* 分支胶囊：改动数、领先落后都跟在名字后面。 */
 .pill-branch { cursor: pointer; gap: 6px; }
 .pill-branch .pill-label { overflow: hidden; text-overflow: ellipsis; }
 .pill-count { color: var(--warn); font-variant-numeric: tabular-nums; font-size: calc(11.5px * var(--fs-ui)); }
 .pill-ab { color: var(--text-mute); font-variant-numeric: tabular-nums; font-size: calc(11.5px * var(--fs-ui)); }
 .pill-branch[aria-expanded="true"] { background: var(--active); }
 
-/*
- * 这一行是「模型 → 思考等级 → 分支」：前两个按内容走，只让分支名缩。
- * 模型名决定了这一轮花的是谁的钱、等级决定了想多久，两个都不该被挤掉。
- */
+/* This row is model -> thinking level -> branch: the first two follow their content, only the branch name shrinks. The model decides whose budget the turn spends and the level how long it thinks; neither should be squeezed out. */
 .pill { min-width: 0; overflow: hidden; }
 .pill .pill-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .pill-model { flex: 0 0 auto; }
@@ -2392,12 +2323,8 @@ body.dragging .composer-box {
 .pill-select { flex: 0 0 auto; }
 .pill-branch { flex: 0 1 auto; min-width: calc(38px * var(--fs-ui)); }
 
-/*
- * 分支名的下限只在真的挤的时候才生效（.floors）：平时「main」这种短名字不该被撑成一大块。
- * 下限要同时压在胶囊和 label 上，只压 label 会让胶囊自己被压窄、把文字硬切一刀（连省略号都没有）。
- */
+/* The branch floor only applies when it is really tight (.floors): a short name like "main" should not be padded out. The floor must sit on both the pill and the label. Clamping only the label squeezes the pill and hard-cuts the text with no ellipsis. */
 .pills.floors .pill-branch, .pills.floors .pill-branch .pill-label { min-width: calc(120px * var(--fs-ui)); }
-
 
 .git-panel[hidden] { display: none; }
 
@@ -2449,7 +2376,6 @@ body.dragging .composer-box {
 
 .git-note { padding: 4px 9px 8px; color: var(--text-faint); font-size: calc(11.5px * var(--fs-ui)); line-height: 1.5; }
 
-
 .composer-actions {
   display: flex;
   align-items: center;
@@ -2478,7 +2404,7 @@ body.dragging .composer-box {
 .send-btn.stop { background: var(--accent); color: var(--on-accent); }
 .send-btn.stop:hover { filter: brightness(.92); }
 
-/* 深色下不靠浅底：跟随气泡底，加一圈亮描边，箭头用正文色。 */
+/* On dark, do not rely on a light fill: follow the bubble, add a bright ring, arrow in text colour. */
 :root[data-theme="dark"] .send-btn.ready,
 :root[data-theme="dark"] .send-btn.stop {
   background: var(--bubble);
@@ -2486,11 +2412,11 @@ body.dragging .composer-box {
   box-shadow: inset 0 0 0 1px var(--send-ring);
 }
 
-/* 深底上压暗就更看不见了，悬停改成提亮。 */
+/* Darkening a dark fill makes it invisible; hover brightens instead. */
 :root[data-theme="dark"] .send-btn.ready:hover,
 :root[data-theme="dark"] .send-btn.stop:hover { filter: brightness(1.45); }
 
-/* 停止：圆底里一个 9 像素方块，颜色跟着按钮字色走，深浅主题都不用另配。 */
+/* Stop: a 9px square in a round fill, coloured by the button text so both themes work unchanged. */
 .send-stop-mark {
   width: 9px;
   height: 9px;
@@ -2498,8 +2424,7 @@ body.dragging .composer-box {
   background: currentColor;
 }
 
-/* 提示行常在「工作中」才出现，行高固定预留一行，否则输入卡片会被顶上去。
-   1.6em 跟 body 的 1.6 行高走，8px 是它的上内边距。 */
+/* The hint line mostly appears while working; its height is reserved so the composer does not jump. 1.6em follows the body line-height, 8px is its top padding. */
 .hint {
   padding: 8px 2px 0;
   min-height: calc(8px + 1.6em);
@@ -2544,7 +2469,6 @@ body.dragging .composer-box {
   white-space: nowrap;
 }
 
-/* 缩略图边上那个叉：20px 的圆，平时只有淡淡的叉，悬停才铺一层底色。 */
 .attachment-remove {
   flex: none;
   display: grid;
@@ -2575,9 +2499,7 @@ body.dragging .composer-box {
   color: var(--text-mute);
 }
 
-/* ---------------------------------------------------------------- *
- * 浮层、提示、弹窗
- * ---------------------------------------------------------------- */
+/* ---- Overlays, hints, dialogs ---- */
 
 .overlay {
   position: absolute;
@@ -2614,8 +2536,7 @@ body.dragging .composer-box {
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* 通知落在正文与输入框之间的留白里：不压正文右下角，也不占常驻位置。
-   绝对定位贴住输入区上沿，出现和消失都不会顶动下面的东西。 */
+/* Toasts land in the gap between text and composer: not over the text, not in permanent layout. Absolutely positioned on the composer top edge so they never push anything. */
 .toasts {
   display: flex;
   flex-direction: column;
@@ -2623,10 +2544,7 @@ body.dragging .composer-box {
   gap: 6px;
 }
 
-/*
-  输入框上方那条空白：提示和待发图片都摆这儿。
-  两者都不进布局，否则粘贴一张图正文区就会往上顶一下。
-*/
+/* The strip above the composer: hints and pending images. Neither joins layout, otherwise pasting an image would shift the thread. */
 .composer-dock {
   position: absolute;
   left: 24px;
@@ -2653,7 +2571,6 @@ body.dragging .composer-box {
   animation: rise .16s ease-out;
 }
 
-/* 进行中的那条：左边一个小圈转着，做完就把圈换成结果文字。 */
 .toast.is-busy {
   display: flex;
   align-items: center;
@@ -2696,11 +2613,11 @@ body.dragging .composer-box {
   z-index: 30;
 }
 
-/* ------------------------------ 恢复会话 ------------------------------ */
+/* ---- Restore session ---- */
 
 .modal.is-restore {
   width: min(760px, 100%);
-  /* 高度定死：切 Pi / magpie、出进度卡都只压缩对话区，卡片本身不长高。 */
+  /* Fixed height: switching Pi or magpie, or showing the progress card, only compresses the thread; the card itself never grows. */
   height: min(535px, 82vh);
   max-height: 82vh;
   padding: 0;
@@ -2760,7 +2677,7 @@ body.dragging .composer-box {
 }
 
 .restore-command { margin: 0 18px 12px; display: flex; flex-direction: column; gap: 8px; }
-/* 选择器带上 .modal，否则被通用的 .modal textarea（min-height: 140px）压住。 */
+/* Selector includes .modal, otherwise the generic .modal textarea (min-height: 140px) wins. */
 .modal .restore-command-input {
   width: 100%;
   height: 54px;
@@ -2994,7 +2911,6 @@ body.dragging .composer-box {
 
 .label { color: var(--text-mute); font-size: calc(12px * var(--fs-ui)); }
 
-/* 窄屏：侧栏浮起来，内容占满 */
 @media (max-width: 860px) {
   .stage { padding: 0; }
   .window { border: 0; border-radius: 0; box-shadow: none; }
@@ -3004,9 +2920,7 @@ body.dragging .composer-box {
   .thread-inner, .composer { padding-left: 16px; padding-right: 16px; }
 }
 
-/* ---------------------------------------------------------------- *
- * 模型选择面板
- * ---------------------------------------------------------------- */
+/* ---- Model picker ---- */
 
 .pill-model-wrap { position: relative; display: inline-flex; }
 
@@ -3023,7 +2937,7 @@ body.dragging .composer-box {
   bottom: 0;
   z-index: 60;
   width: 392px;
-  /* 高度写死：切分组、搜模型、只剩几个模型都不让浮窗跳高跳矮。 */
+  /* Fixed height: switching groups, searching, or a short list must not make the popover jump. */
   height: 420px;
   max-height: calc(100vh - 96px);
   display: flex;
@@ -3142,7 +3056,6 @@ body.dragging .composer-box {
   color: var(--text-faint);
 }
 
-/* 「刷新」靠右，条数跟在它后面。 */
 .model-refresh {
   margin-left: auto;
   padding: 2px 8px;
@@ -3156,7 +3069,6 @@ body.dragging .composer-box {
 .model-refresh:hover { color: var(--text); border-color: var(--border-strong); }
 .model-refresh:disabled { opacity: .6; cursor: default; }
 
-/* 设置里的开关 */
 .kv-row-toggle { align-items: center; gap: 12px; }
 .kv-toggle-text { display: flex; flex-direction: column; gap: 3px; }
 .kv-toggle-label { font-size: calc(13px * var(--fs-ui)); color: var(--text-dim); }
@@ -3181,12 +3093,7 @@ body.dragging .composer-box {
 .switch-knob { width: 16px; height: 16px; border-radius: 50%; background: #fff; }
 .switch.is-on .switch-knob { background: var(--on-accent); }
 
-/* ---------------------------------------------------------------- *
- * 追加输入：输入卡片上方的待发送区
- *
- * 工作中回车不再直接甩给 Pi 的队列（那边只能整队清空，改不了单条），
- * 由 Seven Station Core 自己存着，这一轮结束后依次送出。
- * ---------------------------------------------------------------- */
+/* ---- Queued input: the pending strip above the composer ---- */
 
 .queue-panel {
   display: flex;
@@ -3299,7 +3206,6 @@ body.dragging .composer-box {
 .queue-btn:hover svg { stroke: var(--text-dim); }
 .queue-btn.danger:hover svg { stroke: var(--danger); }
 
-/* 正在编辑的那一条：高亮整行，内容已经搬到下面的输入框里改。 */
 .queue-item.is-editing {
   border-radius: 8px;
   background: var(--active);
@@ -3307,7 +3213,6 @@ body.dragging .composer-box {
 
 .queue-item.is-editing .queue-text { color: var(--text-mute); }
 
-/* 设置卡里三组选项各带一行小标签，免得主题、配色、气泡色混成一片。 */
 .appearance-group { display: flex; flex-direction: column; gap: 6px; }
 
 .appearance-label {
@@ -3315,10 +3220,8 @@ body.dragging .composer-box {
   color: var(--text-mute);
 }
 
+/* ---- Send state: a small ring left of the bubble ---- */
 
-/* ---------- 发送状态：气泡左边一个小圈 ---------- */
-
-/* 挂在这个气泡上做定位，圈贴到气泡的左外侧，不占布局。 */
 .msg.user .bubble { position: relative; }
 
 .send-state {
@@ -3342,14 +3245,12 @@ body.dragging .composer-box {
   animation: spin .8s linear infinite;
 }
 
-/* 送达：圈淡掉，不留痕迹。 */
 .send-state.is-sent { animation: send-fade .22s ease-out forwards; }
 
 @keyframes send-fade {
   to { opacity: 0; transform: scale(.72); }
 }
 
-/* 没发出去：红色圆底加挖空的感叹号，点一下问你要重发还是删掉。 */
 .send-state.is-failed {
   padding: 0;
   border: 0;
