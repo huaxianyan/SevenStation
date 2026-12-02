@@ -85,6 +85,10 @@ fun WebScreen(
     var tunnelTried by remember { mutableStateOf(false) }
     var tunnelStarting by remember { mutableStateOf(false) }
     var tunnelError by remember { mutableStateOf<String?>(null) }
+    // Once the page lives on loopback, a failure is the tunnel dying (network switch, sleep, peer
+    // gone) rather than the LAN being out of reach, so it has to be restarted instead of retried.
+    var usingTunnel by remember { mutableStateOf(false) }
+    var lastTunnelRestart by remember { mutableStateOf(0L) }
 
     val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
     val lacksLocalNetwork = asksLocalNetwork &&
@@ -267,6 +271,7 @@ fun WebScreen(
                                             }
                                             tunnelStarting = false
                                             if (startError == null) {
+                                                usingTunnel = true
                                                 failure = null
                                                 view?.loadUrl(
                                                     EasyTierTunnel.localUrl + "/?token=" +
@@ -279,6 +284,34 @@ fun WebScreen(
                                             }
                                         }
                                         return
+                                    }
+
+                                    // Restarting is throttled: a dead peer would otherwise turn every
+                                    // retry into another start attempt.
+                                    if (usingTunnel && config.usable) {
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastTunnelRestart > 30_000) {
+                                            lastTunnelRestart = now
+                                            tunnelStarting = true
+                                            loading = true
+                                            failure = null
+                                            scope.launch {
+                                                val startError = withContext(Dispatchers.IO) {
+                                                    EasyTierTunnel.stop()
+                                                    EasyTierTunnel.start(config)
+                                                }
+                                                tunnelStarting = false
+                                                if (startError == null) {
+                                                    failure = null
+                                                    view?.reload()
+                                                } else {
+                                                    loading = false
+                                                    tunnelError = startError
+                                                    failure = message
+                                                }
+                                            }
+                                            return
+                                        }
                                     }
 
                                     failure = message
