@@ -44,6 +44,18 @@ internal static class PiHost
         var runner = RunnerClient.TryConnect();
         if (runner is null)
         {
+            // The proxy is usually just late (fresh install, or it was closed): trigger the task and
+            // wait a moment instead of sending the user off to open Control.
+            RunnerClient.KickTask();
+            for (var attempt = 0; attempt < 6 && runner is null; attempt++)
+            {
+                Thread.Sleep(500);
+                runner = RunnerClient.TryConnect();
+            }
+        }
+
+        if (runner is null)
+        {
             throw new InvalidOperationException(
                 "Pi 需要在已登录的桌面会话里运行，那边的执行代理没连上。" +
                 "确认这台电脑停在登录后的桌面（锁屏没关系），再发一次；代理的日志在 " +

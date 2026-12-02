@@ -1,5 +1,23 @@
 # 进度
 
+## STATUS-136：Core 自己拉起执行代理（2026-12-02）
+
+现象：不打开 Control 时，客户端显示已连接，但发消息报「执行代理没连上」；打开 Control 后再发就正常。
+
+原因：计划任务「SevenStation Core Runner」是 `InteractiveToken` 按用户注册的，**只有登录时自动触发**，
+而**只有 Control 会 `schtasks /run`**。装包会重启服务并换掉两个二进制，代理进程随之消失，于是
+「升级 → 没开 Control → 代理不在」这条路上没人负责把代理拉回来（Core 只有 `/api/runner` 会去探，
+探到没连也不会动手）。
+
+改法（都在 Core 侧）：
+
+1. `RunnerClient.KickTask()`：`schtasks /run /tn "SevenStation Core Runner"`，免提权，**15 秒节流**
+   （状态接口探得很频繁，不节流会刷一堆 schtasks）；任务不存在（用户从没开过 Control）时静默失败。
+2. `TryConnect()` 连不上时调用它——所以任何一次失败的探测都会顺手把代理拉起来。
+3. 服务启动 8 秒后主动 kick 一次：装包重启后自动恢复，不用等用户开 Control。
+4. `PiHost.Start` 在 `TryConnect()` 为空时 kick 并**最多等 3 秒重试**（6 × 500 ms），
+   代理晚到一秒就不再变成一次失败的消息。
+
 ## STATUS-135：no-tun + port_forward 方案验证通过（2026-12-02）
 
 用官方 `easytier-core 2.6.4` 在本机起了一个 **no-tun** 探针实例（加入现有的 `Numeron` 网络，

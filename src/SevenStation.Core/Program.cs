@@ -227,6 +227,17 @@ if (!runningAsService)
     Console.WriteLine($"访问令牌：见 {TokenStore.FilePath}（桌面客户端会自动读取；手机用 ?token= 拼在地址后）");
 }
 
+// The proxy lives in the user session and is gone after an upgrade; start it without waiting for
+// someone to open Control. Delay first so the session has settled, and skip it when already there.
+_ = Task.Run(async () =>
+{
+    await Task.Delay(TimeSpan.FromSeconds(8));
+    if (!SevenStation.Core.Rpc.RunnerClient.IsConnected)
+    {
+        SevenStation.Core.Rpc.RunnerClient.KickTask();
+    }
+});
+
 app.Run();
 
 /// <summary>

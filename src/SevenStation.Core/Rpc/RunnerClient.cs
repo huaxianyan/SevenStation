@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Text;
@@ -20,6 +21,47 @@ internal sealed class RunnerClient
 
     private static readonly object Gate = new();
     private static RunnerClient? _shared;
+
+    /// <summary>Must match Control's task name; Core only triggers it, Control creates it.</summary>
+    private const string TaskName = "SevenStation Core Runner";
+
+    private static DateTime _lastKick = DateTime.MinValue;
+
+    /// <summary>
+    /// Starts the logon task when the proxy is missing.
+    ///
+    /// The proxy runs inside the user session and does not survive an install (the installer
+    /// replaces both binaries), while the scheduled task only fires at logon. Only Control used to
+    /// trigger it, so upgrading and then not reopening Control left Pi with "执行代理没连上" and no
+    /// hint about why. Triggering needs no elevation, and a missing task (Control never ran) just
+    /// fails quietly - the caller still reports the real problem.
+    ///
+    /// Throttled: status probes happen often, and each miss would otherwise spawn schtasks.
+    /// </summary>
+    public static void KickTask()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastKick < TimeSpan.FromSeconds(15))
+        {
+            return;
+        }
+
+        _lastKick = now;
+
+        try
+        {
+            Process.Start(new ProcessStartInfo("schtasks.exe", $"/run /tn \"{TaskName}\"")
+            {
+                CreateNoWindow = true,
+                UseShellExecute = false,
+            });
+            Log.Write("执行代理没连上，已触发登录任务。");
+        }
+        catch (Exception error)
+        {
+            Log.Write("拉不起执行代理：" + error.Message);
+        }
+    }
 
     /// <summary>Whether the execution proxy is connected right now. The settings page and Control show status from this.</summary>
     public static bool IsConnected
@@ -75,6 +117,7 @@ internal sealed class RunnerClient
             catch (Exception error)
             {
                 Log.Write("连不上执行代理：" + error.Message);
+                KickTask();
                 return null;
             }
         }
