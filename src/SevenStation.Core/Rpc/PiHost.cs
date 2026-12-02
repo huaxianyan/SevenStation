@@ -8,15 +8,19 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Rpc;
 
 /// <summary>
-/// 决定 Pi 由谁起：核心自己（核心就在用户会话里），还是用户会话里的执行代理（核心作为服务跑在 Session 0）。
-/// 代理是这个 exe 的另一个角色（<c>--runner</c>），只管起进程和转 stdio，Pi 的事仍然全在核心这边。
+/// Decide who starts Pi: Core itself (Core is already in the user session) or the execution
+/// proxy inside the user session (Core runs as a service in Session 0). The proxy is the
+/// other role of this exe (<c>--runner</c>); it only starts processes and relays stdio,
+/// everything about Pi stays in Core.
 /// </summary>
 internal static class PiHost
 {
     /// <summary>
-    /// 会话 0 没有桌面：服务账户起的进程都落在那里，拿不到用户的 PATH 与凭据，起的窗口也看不见。
-    /// 判定按会话号来（不认账户名——有的环境里服务进程的账户名并不是 SYSTEM），
-    /// 这种情况一律交给用户会话里的代理，连不上就明确报错，不回落 —— 回落等于悄悄把问题装回去。
+    /// Session 0 has no desktop: processes started by the service account land there with no
+    /// user PATH or credentials, and their windows are invisible. Decided by session id, not
+    /// account name (in some environments the service account is not SYSTEM). Such cases always
+    /// go to the proxy in the user session; when it cannot be reached, fail loudly instead of
+    /// falling back - falling back quietly reintroduces the problem.
     /// </summary>
     private static bool NoDesktopSession =>
         Process.GetCurrentProcess().SessionId == 0 ||
@@ -49,13 +53,13 @@ internal static class PiHost
         return runner.Start(command, workingDirectory);
     }
 
-    /// <summary>node + 启动脚本 + 界面说明 + 续聊会话。解析规则都在 <see cref="PiLocator"/>。</summary>
+    /// <summary>node + launcher script + UI guide + resumed session. All resolution rules live in <see cref="PiLocator"/>.</summary>
     private static PiCommand Compose(string? sessionPath)
     {
         var arguments = new List<string> { PiLocator.LauncherPath, "--mode", "rpc" };
 
-        // 每轮的界面纪律（中文 / 绝对路径 / Windows 坑）与正文路径改写。
-        // 用 -e 直接指向安装目录，不往用户的 ~/.pi/agent/extensions 里写东西。
+        // Per-turn UI discipline (Chinese, absolute paths, Windows pitfalls) and body path rewriting.
+        // -e points straight at the install directory, nothing is written into ~/.pi/agent/extensions.
         var guard = Path.Combine(AppContext.BaseDirectory, "Agents", "sevenstation-guard.js");
         try
         {
@@ -70,8 +74,9 @@ internal static class PiHost
             Log.Write("加载界面纪律扩展失败：" + error.Message, error);
         }
 
-        // 界面把回复里的路径和网址做成可点的，怎么写才能被认出来由这份说明约定。
-        // Pi 的 --append-system-prompt 只吃文本，所以这里自己读文件再传内容。
+        // The UI makes paths and URLs in replies clickable; how to write them so they are
+        // recognised is defined in this guide. Pi --append-system-prompt takes text only, so the
+        // file is read here and its content passed in.
         var guidance = Path.Combine(AppContext.BaseDirectory, "Agents", "pi-guidance.md");
         try
         {
@@ -92,8 +97,9 @@ internal static class PiHost
             arguments.Add(sessionPath);
         }
 
-        // 不再自己改 USERPROFILE/HOME：Pi 现在只会由真实用户会话里的进程起（直接起或经执行代理起），
-        // 那个环境本来就是用户的。以前那套覆盖是给 Session 0 打补丁的，现在反而会把配置指错。
+        // No longer overriding USERPROFILE/HOME: Pi now only starts from a process inside the real
+        // user session (directly or through the proxy), so the environment is already the user own.
+        // The old override patched Session 0 and now points the config at the wrong place.
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         return new PiCommand(PiLocator.ResolveNode(), arguments, environment);

@@ -12,26 +12,29 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Agents;
 
 /// <summary>
-/// 升级 Pi 自己（<c>pi update --self</c>）或已装扩展（<c>pi update --extensions</c>）。
+/// Upgrade Pi itself (<c>pi update --self</c>) or installed extensions
+/// (<c>pi update --extensions</c>).
 ///
-/// 必须走执行代理：Core 平时跑在 Session 0（服务角色），而 <c>pi update</c> 要读写
-/// <c>~/.pi/agent</c>、还要调 npm/git——那些都是用户环境里的东西（D12）。
-/// 另外 PATH 里要把 Pi 自带的 node 目录放最前：npm 装法下 node 22 就在 Pi 旁边，
-/// 系统那个 node 20 跑 <c>pi update</c> 会直接死在 `enableCompileCache`（实测）。
+/// Must go through the execution proxy: Core normally runs in Session 0 (service role),
+/// while <c>pi update</c> reads and writes <c>~/.pi/agent</c> and calls npm/git - all user
+/// environment things (D12). PATH also needs Pi bundled node first: in the npm layout node
+/// 22 sits next to Pi, and the system node 20 dies inside `enableCompileCache` when running
+/// <c>pi update</c> (measured).
 ///
-/// 这里只管「跑完没有、退出码是多少」；换不换版本由 Pi 的更新器自己决定，
-/// 它失败时会保持原版本（staging 清理、current-version 不动），所以不需要我们回滚。
+/// This only tracks "finished, exit code". Whether the version changes is up to the Pi
+/// updater; on failure it keeps the old version (staging cleaned, current-version
+/// untouched), so no rollback is needed here.
 /// </summary>
 public sealed class PiUpgrader
 {
-    /// <summary>pi update 实测 30 多秒；给足五分钟，卡住就停掉。</summary>
+    /// <summary>pi update takes 30-odd seconds in practice; allow five minutes and kill it if it hangs.</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(5);
 
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     public bool Busy => _gate.CurrentCount == 0;
 
-    /// <summary>跑一次 <c>pi update ...</c>。失败时 Message 是能直接给用户看的一句话。</summary>
+    /// <summary>Run <c>pi update ...</c> once. On failure Message is a sentence fit to show the user.</summary>
     public async Task<(bool Ok, string Message)> RunAsync(IReadOnlyList<string> targets)
     {
         if (!await _gate.WaitAsync(0).ConfigureAwait(false))
@@ -97,7 +100,7 @@ public sealed class PiUpgrader
         }
     }
 
-    /// <summary>把子进程的输出读干（不读会把管道堵死），顺手留最后几行当失败原因。</summary>
+    /// <summary>Drain the child output (an unread pipe blocks), keeping the last few lines as the failure reason.</summary>
     private static async Task PumpAsync(TextReader reader, StringBuilder tail)
     {
         try
@@ -110,7 +113,7 @@ public sealed class PiUpgrader
                     continue;
                 }
 
-                // 只留最后几行：npm 中间那些进度行对用户没意义。
+                // Keep only the last few lines: npm progress output means nothing to the user.
                 tail.Append(text).Append('\n');
                 if (tail.Length > 4000)
                 {
@@ -120,7 +123,7 @@ public sealed class PiUpgrader
         }
         catch (Exception)
         {
-            // 进程被杀的时候读会抛，按已经拿到的算。
+            // Reading from a killed process throws; count what was already read.
         }
     }
 

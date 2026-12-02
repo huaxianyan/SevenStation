@@ -6,7 +6,7 @@ using SevenStation.Core.Rpc;
 
 namespace SevenStation.Core.Sessions;
 
-/// <summary>Pi 会话目录里扫出来的一段，够界面列一行、够判断恢复没恢复过。</summary>
+/// <summary>One entry scanned from the Pi session directory: enough to list a row and to tell whether it was already restored.</summary>
 public sealed record RestoreCandidate(
     string Id,
     string Cwd,
@@ -19,8 +19,9 @@ public sealed record RestoreCandidate(
     string LastMessage);
 
 /// <summary>
-/// Pi 自己的会话文件（`&lt;agent 目录&gt;\sessions\&lt;工作区&gt;\&lt;时间&gt;_&lt;id&gt;.jsonl`）。
-/// 只读不写：恢复是把这段会话收进 SevenStation 的对话库，原来那份文件一直归 Pi 管。
+/// Pi own session file (`<agent dir>\sessions\<workspace>\<time>_<id>.jsonl`).
+/// Read only: restoring copies that session into the Seven Station conversation store, the
+/// original file stays with Pi.
 /// </summary>
 public static class PiSessionLibrary
 {
@@ -31,7 +32,7 @@ public static class PiSessionLibrary
 
     public static string Root => PiLocator.SessionsDirectory();
 
-    /// <summary>扫一遍会话目录。按开始时间倒序，最近聊过的在最上面。</summary>
+    /// <summary>Scan the session directory, newest first by start time.</summary>
     public static IReadOnlyList<RestoreCandidate> Scan()
     {
         var root = Root;
@@ -66,7 +67,7 @@ public static class PiSessionLibrary
                 }
             }
 
-            // 目录里被删掉的老文件不必留在缓存里。
+            // Old files deleted from disk should not linger in the cache.
             var alive = files.ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var stale in Cache.Keys.Where(key => !alive.Contains(key)).ToList())
             {
@@ -77,7 +78,7 @@ public static class PiSessionLibrary
         return items.OrderByDescending(item => item.StartedAt).ToList();
     }
 
-    /// <summary>按会话 id、文件名或完整路径找回那一段。</summary>
+    /// <summary>Find that entry by session id, file name or full path.</summary>
     public static RestoreCandidate? Resolve(string idOrPath)
     {
         var text = (idOrPath ?? string.Empty).Trim().Trim('"', '\'');
@@ -101,9 +102,10 @@ public static class PiSessionLibrary
     }
 
     /// <summary>
-    /// magpie 那边给的是一整条命令，形如
-    /// <c>Set-Location -LiteralPath 'E:\Dev\Android'; pi --session 01a1ed4e-...</c>。
-    /// 取出里面的会话 id 去匹配，工作目录只在会话文件本身缺 cwd 时才用得上。
+    /// magpie hands over a whole command line, like
+    /// <c>Set-Location -LiteralPath 'E:\Dev\Android'; pi --session 01a1ed4e-...</c>.
+    /// Take the session id out of it to match; the working directory only matters when the
+    /// session file itself has no cwd.
     /// </summary>
     public static (string? Id, string? Cwd) ParseResumeCommand(string text)
     {
@@ -121,9 +123,10 @@ public static class PiSessionLibrary
     }
 
     /// <summary>
-    /// 把会话文件里真正的对话搬出来：只留用户、助手和工具结果。
-    /// <paramref name="progress"/> 每读一段回一次（已读字节、总字节、已收条数），
-    /// 37 MB 那种大文件要读一两秒，不回报进度界面就一直转圈。
+    /// Copy the actual conversation out of the session file: only user, assistant and tool
+    /// results. <paramref name="progress"/> is reported per chunk (bytes read, total bytes,
+    /// messages so far): a 37 MB file takes a second or two, and without progress the UI just
+    /// spins.
     /// </summary>
     public static JsonArray ReadMessages(string path, Action<long, long, int>? progress = null)
     {
@@ -135,7 +138,7 @@ public static class PiSessionLibrary
         }
         catch (IOException)
         {
-            // 拿不到大小就不报进度，读还是要读。
+            // No size available: skip progress reporting but still read.
         }
 
         long read = 0;
@@ -181,7 +184,7 @@ public static class PiSessionLibrary
         }
         catch (IOException)
         {
-            // 读到一半文件被移走：已经读到的照用。
+            // File moved away mid-read: use what was already read.
         }
 
         progress?.Invoke(total, total, messages.Count);
@@ -304,7 +307,7 @@ public static class PiSessionLibrary
 
         if (id.Length == 0)
         {
-            // 老文件没有首行元信息时，文件名里的 id 还能用。
+            // Old files without a metadata first line still have the id in the file name.
             var name = Path.GetFileNameWithoutExtension(file);
             var underscore = name.IndexOf('_');
             id = underscore >= 0 ? name[(underscore + 1)..] : name;

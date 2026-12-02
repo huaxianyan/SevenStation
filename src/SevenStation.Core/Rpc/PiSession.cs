@@ -9,8 +9,9 @@ using SevenStation.Shared;
 namespace SevenStation.Core.Rpc;
 
 /// <summary>
-/// 一个 <c>pi --mode rpc</c> 子进程。协议是严格 JSONL：一行一条记录，只按 LF 切分。
-/// stdout 只走协议记录，stderr 只作诊断，不参与解析。
+/// One <c>pi --mode rpc</c> subprocess. The protocol is strict JSONL: one record per line,
+/// split on LF only. stdout carries protocol records only; stderr is diagnostics, never
+/// parsed.
 /// </summary>
 public sealed class PiSession : IAsyncDisposable
 {
@@ -22,17 +23,17 @@ public sealed class PiSession : IAsyncDisposable
     private int _nextId;
     private volatile bool _disposed;
 
-    /// <summary>收到的每一条 stdout 记录（响应之外的会话事件与扩展请求）。</summary>
+    /// <summary>Every stdout record received (session events and extension requests, not just responses).</summary>
     public event Action<JsonObject>? RecordReceived;
 
-    /// <summary>子进程退出。参数为退出码与 stderr 尾部。</summary>
+    /// <summary>The subprocess exited. Arguments: exit code and the tail of stderr.</summary>
     public event Action<int, string>? Exited;
 
     public string WorkingDirectory { get; }
     public string? SessionPath { get; }
     public bool IsRunning => !_disposed && !_transport.HasExited;
 
-    /// <summary>是我们主动关的（重起子进程、服务收尾），不是 Pi 自己崩的。Exited 回调据此决定要不要广播。</summary>
+    /// <summary>Closed by us (restart, shutdown), not a Pi crash. The Exited callback decides from this whether to broadcast.</summary>
     public bool ClosedByUs { get; private set; }
 
     private PiSession(IPiTransport transport, string workingDirectory, string? sessionPath)
@@ -51,7 +52,7 @@ public sealed class PiSession : IAsyncDisposable
             throw new DirectoryNotFoundException($"工作目录不存在：{workingDirectory}");
         }
 
-        // 谁起这个进程由 PiHost 决定：核心自己（用户会话）或执行代理（服务跑在 Session 0 时）。
+        // PiHost decides who starts this process: Core itself (user session) or the execution proxy (Core running as a service in Session 0).
         var transport = PiHost.Open(workingDirectory, sessionPath);
         var session = new PiSession(transport, workingDirectory, sessionPath);
         session.ReadStdout();
@@ -97,7 +98,7 @@ public sealed class PiSession : IAsyncDisposable
                             continue;
                         }
 
-                        // 没有 id 的响应（例如解析失败）也交给上层显示。
+                        // A response without an id (parse failure, for instance) still goes up for display.
                         RecordReceived?.Invoke(record);
                         continue;
                     }
@@ -120,7 +121,7 @@ public sealed class PiSession : IAsyncDisposable
             }
             catch
             {
-                // 进程可能已被释放。
+                // The process may already be disposed.
             }
 
             foreach (var kv in _pending)
@@ -147,7 +148,7 @@ public sealed class PiSession : IAsyncDisposable
             }
             catch
             {
-                // 进程退出时正常发生。
+                // Normal when the process exits.
             }
         });
     }
@@ -173,7 +174,7 @@ public sealed class PiSession : IAsyncDisposable
         }
     }
 
-    /// <summary>发一条命令并等它的 response。事件不受影响，继续从 <see cref="RecordReceived"/> 流出。</summary>
+    /// <summary>Send a command and wait for its response. Events are unaffected and keep flowing through <see cref="RecordReceived"/>.</summary>
     public async Task<JsonObject> SendAsync(JsonObject command, TimeSpan? timeout = null)
     {
         if (_disposed)
@@ -211,7 +212,7 @@ public sealed class PiSession : IAsyncDisposable
         return await tcs.Task.ConfigureAwait(false);
     }
 
-    /// <summary>写一条不期待 response 的记录（扩展 UI 应答等）。</summary>
+    /// <summary>Write a record that expects no response (extension UI replies and similar).</summary>
     public void SendNoReply(JsonObject record)
     {
         if (_disposed)
@@ -237,12 +238,12 @@ public sealed class PiSession : IAsyncDisposable
         ClosedByUs = true;
         try
         {
-            // 关 stdin 请求有序退出；Pi 处理完手头工作再退出，所以给一段时间再强杀。
+            // Closing stdin asks for an orderly exit; Pi finishes what it is doing, so allow time before killing.
             _input.Close();
         }
         catch
         {
-            // 已退出。
+            // Already exited.
         }
 
         await Task.Run(() =>
