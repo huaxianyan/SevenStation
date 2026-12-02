@@ -376,8 +376,8 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                         )
                     }
 
-                    // Brought up by hand for now; the automatic LAN-first switch comes later, and
-                    // this button is how we prove the tunnel works before wiring that up.
+                    // Manual proof that the tunnel works. The page walks the same path by itself
+                    // (WebScreen falls back to it when the LAN is out of reach).
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -762,7 +762,16 @@ private fun testTunnel(config: TunnelConfig): Pair<Boolean, String> {
         Thread.sleep(1000)
     }
 
-    return false to "隧道起来了但连不到 Core：$lastError"
+    val peers = EasyTierTunnel.summary().trim()
+    return false to buildString {
+        append("隧道起来了但连不到 Core：$lastError")
+        // Peer information separates "the tunnel never reached anyone" from "the network is up
+        // but the Core address is wrong", which look identical from the HTTP side.
+        if (peers.isNotEmpty()) {
+            append("\n对端：")
+            append(if (peers.length > 300) peers.take(300) + "…" else peers)
+        }
+    }
 }
 
 private fun Appearance.fontOf(region: String): String = when (region) {
