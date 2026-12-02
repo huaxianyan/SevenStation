@@ -20,6 +20,13 @@
 
 另外 `material3` 不传递图标包，用 `Icons.Filled.*` 要显式加 `androidx.compose.material:material-icons-core`。
 
+**颜色修正**（用户当场指出的方向错误）：第一版里顶栏浅、正文也浅，而系统是深色。根因不在顶栏：
+`themes.xml` 的 parent 是固定的 `android:Theme.Material.Light`，**WebView 的 `prefers-color-scheme` 读的是应用主题、不是系统设置**，
+所以页面永远认为自己是浅色，顶栏再跟过去就一起错了。修法是补 `values-night/themes.xml`（parent `android:Theme.Material.NoActionBar`），
+页面默认 `theme: 'system'` 就能跟着系统走。顶栏的色也不再写死纸白，`syncNativeHeader()` 把
+`--panel` / `--text` / `--text-mute` / `--border` 的 computed 值推给 Compose，换调色板也跟得上。
+实测系统深色→整屏深色（顶栏与正文一致）、切浅色→整屏浅色。
+
 真机验证：标题与工作区跟随会话变化、浅色页面配浅色顶栏、`⋯` 菜单项能驱动页面（点「新建对话」真的回到空态）、
 `≡` 能打开 Web 侧栏。目前抽屉从顶栏下方展开，没有盖住顶栏，先留着。
 

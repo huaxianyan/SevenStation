@@ -2726,17 +2726,23 @@ function syncNativeHeader() {
     ? state.sessionName || (firstUser && firstUser.text ? firstUser.text.split('\n')[0] : '') || '新对话'
     : '新对话';
   const cwd = session ? session.cwd || '' : app.lastCwd || app.activeCwd || '';
+  // The page owns the theme; the bar reads the resolved colours instead of assuming a palette.
+  const css = getComputedStyle(document.documentElement);
+  const token = (name) => css.getPropertyValue(name).trim();
   try {
     nativeShell.syncState(JSON.stringify({
       title,
       cwd,
       busy: Boolean(session && session.streaming),
       usage: el.ctxUsage.hidden ? '' : el.ctxUsage.textContent,
-      theme: document.documentElement.dataset.theme || '',
       files: !el.filesBtn.hidden,
       terminal: !el.terminalBtn.hidden,
       export: !el.exportBtn.hidden,
       compact: !el.compactBtn.hidden,
+      bg: token('--panel'),
+      fg: token('--text'),
+      muted: token('--text-mute'),
+      border: token('--border'),
     }));
   } catch {
   }

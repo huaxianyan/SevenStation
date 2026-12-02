@@ -13,11 +13,15 @@ data class HeaderState(
     val workspace: String = "",
     val busy: Boolean = false,
     val usage: String = "",
-    val dark: Boolean = false,
     val files: Boolean = false,
     val terminal: Boolean = false,
     val export: Boolean = false,
     val compact: Boolean = false,
+    /* Actual colours from the page's stylesheet, so the bar follows the palette and theme in use. */
+    val bg: String = "",
+    val fg: String = "",
+    val muted: String = "",
+    val border: String = "",
 )
 
 /**
@@ -50,11 +54,14 @@ class NativeBridge(
             workspace = json.optString("cwd"),
             busy = json.optBoolean("busy"),
             usage = json.optString("usage"),
-            dark = json.optString("theme") == "dark",
             files = json.optBoolean("files"),
             terminal = json.optBoolean("terminal"),
             export = json.optBoolean("export"),
             compact = json.optBoolean("compact"),
+            bg = json.optString("bg"),
+            fg = json.optString("fg"),
+            muted = json.optString("muted"),
+            border = json.optString("border"),
         )
     }.getOrNull()
 }

@@ -42,10 +42,10 @@ import androidx.compose.ui.unit.dp
 fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
     var menu by remember { mutableStateOf(false) }
 
-    val background = if (state.dark) Color(0xFF17181B) else Color(0xFFF7F7F9)
-    val foreground = if (state.dark) Color(0xFFECEDF0) else Color(0xFF1A1A1D)
-    val muted = if (state.dark) Color(0xFF9A9CA3) else Color(0xFF6B6C72)
-    val border = if (state.dark) Color(0xFF2C2F35) else Color(0xFFE9E9EE)
+    val background = parseColor(state.bg, Color(0xFFF7F7F9))
+    val foreground = parseColor(state.fg, Color(0xFF1A1A1D))
+    val muted = parseColor(state.muted, Color(0xFF6B6C72))
+    val border = parseColor(state.border, Color(0xFFE9E9EE))
 
     Column(modifier = Modifier.background(background)) {
         Row(
@@ -157,6 +157,14 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
         HorizontalDivider(color = border)
     }
 }
+
+/** Colours arrive as CSS hex from the page; a missing one falls back to the light palette. */
+private fun parseColor(value: String, fallback: Color): Color =
+    if (value.isEmpty()) {
+        fallback
+    } else {
+        runCatching { Color(android.graphics.Color.parseColor(value)) }.getOrDefault(fallback)
+    }
 
 /** Last path segment, shown under the title instead of a full breadcrumb. */
 private fun baseName(path: String): String {
