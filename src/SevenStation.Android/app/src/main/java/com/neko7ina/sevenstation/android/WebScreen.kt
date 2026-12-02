@@ -66,6 +66,8 @@ fun WebScreen(
 
     val appearanceStore = remember { AppearanceStore(context) }
     var appearance by remember { mutableStateOf(appearanceStore.value) }
+    val tunnelStore = remember { TunnelStore(context) }
+    var tunnel by remember { mutableStateOf(tunnelStore.value) }
 
     val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
     val lacksLocalNetwork = asksLocalNetwork &&
@@ -254,6 +256,7 @@ fun WebScreen(
         if (settingsOpen) {
             SettingsScreen(
                 appearance = appearance,
+                tunnel = tunnel,
                 info = header,
                 onChange = { updated ->
                     appearance = updated
@@ -263,6 +266,10 @@ fun WebScreen(
                         "window.__SSApplyAppearance && window.__SSApplyAppearance($literal)",
                         null,
                     )
+                },
+                onTunnelChange = { updated ->
+                    tunnel = updated
+                    tunnelStore.value = updated
                 },
                 onClose = { settingsOpen = false },
             )

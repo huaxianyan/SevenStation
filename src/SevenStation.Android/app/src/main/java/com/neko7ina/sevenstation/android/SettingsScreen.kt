@@ -23,13 +23,19 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -76,8 +82,10 @@ private val FONT_REGIONS = listOf(
 @Composable
 fun SettingsScreen(
     appearance: Appearance,
+    tunnel: TunnelConfig,
     info: HeaderState,
     onChange: (Appearance) -> Unit,
+    onTunnelChange: (TunnelConfig) -> Unit,
     onClose: () -> Unit,
 ) {
     val c = SettingsColors.of(info)
@@ -191,6 +199,52 @@ fun SettingsScreen(
                         }
                     }
                 }
+
+                CardBox("高级设置", "开着才生效，关掉完全不用", c) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "回家通道（EasyTier）",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = c.fg,
+                            )
+                            Text(
+                                text = "局域网连不上时才启用，不接管系统流量",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.muted,
+                            )
+                        }
+                        Switch(
+                            checked = tunnel.enabled,
+                            onCheckedChange = { onTunnelChange(tunnel.copy(enabled = it)) },
+                            colors = SwitchDefaults.colors(checkedTrackColor = c.fg),
+                        )
+                    }
+
+                    if (tunnel.enabled) {
+                        TunnelField("网络名", tunnel.network, c) { onTunnelChange(tunnel.copy(network = it)) }
+                        TunnelField("网络密钥", tunnel.secret, c, password = true) {
+                            onTunnelChange(tunnel.copy(secret = it))
+                        }
+                        TunnelField("Core 虚拟地址", tunnel.host, c, hint = "10.126.126.1:8787") {
+                            onTunnelChange(tunnel.copy(host = it))
+                        }
+                        TunnelField("中继 / 对端（可空）", tunnel.relay, c, hint = "tcp://主机:11010") {
+                            onTunnelChange(tunnel.copy(relay = it))
+                        }
+                        if (!tunnel.usable) {
+                            Text(
+                                text = "填完网络名、密钥与 Core 虚拟地址后才会启用",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = c.muted,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -206,6 +260,40 @@ private fun Appearance.withFont(region: String, step: String): Appearance = when
     "body" -> copy(fontBody = step)
     "work" -> copy(fontWork = step)
     else -> copy(fontUi = step)
+}
+
+@Composable
+private fun TunnelField(
+    label: String,
+    value: String,
+    c: SettingsColors,
+    password: Boolean = false,
+    hint: String = "",
+    onChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+        placeholder = {
+            if (hint.isNotEmpty()) {
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = c.muted)
+            }
+        },
+        textStyle = MaterialTheme.typography.bodyMedium,
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = c.fg,
+            unfocusedTextColor = c.fg,
+            focusedBorderColor = c.muted,
+            unfocusedBorderColor = c.border,
+            focusedLabelColor = c.muted,
+            unfocusedLabelColor = c.muted,
+            cursorColor = c.fg,
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

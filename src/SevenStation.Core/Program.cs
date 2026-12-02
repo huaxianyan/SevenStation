@@ -121,6 +121,17 @@ bool Admin(HttpContext context) => TokenStore.Matches(context, token);
 
 var port = new Uri(listen).Port;
 
+// Reachability probe used when picking an address: home LAN first, tunnel second. A WebSocket
+// handshake waits for the whole stack (token check, session restore) and takes seconds to fail
+// when the host is simply unreachable; this answers in one round trip with a few bytes, so the
+// client can decide "wrong address, try the next one" quickly. No auth on purpose — it exposes
+// nothing but the version, which the page advertises anyway.
+app.MapGet("/api/ping", () => Results.Json(new
+{
+    ok = true,
+    version = typeof(CenterHub).Assembly.GetName().Version?.ToString() ?? "0",
+}));
+
 app.MapGet("/api/addresses", (HttpContext context) =>
     Admin(context)
         ? Results.Json(new { port, addresses = DeviceStore.Addresses(port) })
