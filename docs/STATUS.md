@@ -14,7 +14,7 @@ CustomAction KillRunningOnInstall returned actual error code 1603 but will be tr
 
 **修法**：改成两步——一个 `Type=51` 的属性赋值操作先把展开后的命令行写进 `KillRunningOnInstallCmd`，
 再让同名的 deferred `WixQuietExec` 操作去读它。脱机验证过：赋值后日志里是
-`"C:\WINDOWS\system32	askkill.exe" /F /T /IM NoSuchProcess.exe`，操作正常执行、没有 1603。
+`"C:\WINDOWS\system32\taskkill.exe" /F /T /IM NoSuchProcess.exe`，操作正常执行、没有 1603。
 `RemoveRunnerTask` 与 `KillRunningOnRemove` 是同一个病，一起改了。
 
 验证办法（不碰生产、不用提权）：写一个 `Scope="perUser"` 的探针 MSI，同样调用一次指向不存在进程的 taskkill，
