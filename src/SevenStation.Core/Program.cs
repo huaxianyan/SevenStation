@@ -159,10 +159,6 @@ app.MapPost("/api/devices/{id}/revoke", (HttpContext context, string id) =>
     return Results.Json(new { revoked = id });
 });
 
-/// <summary>
-/// Render text as a QR code (SVG). Control drops it straight into the page, so it needs
-/// no QR library and never handles a binary response.
-/// </summary>
 // Execution proxy status: Pi only runs in the user session, so tell the UI whether it is connected.
 app.MapGet("/api/runner", (HttpContext context) =>
     Admin(context)
@@ -174,6 +170,10 @@ app.MapGet("/api/runner", (HttpContext context) =>
         })
         : Results.StatusCode(StatusCodes.Status401Unauthorized));
 
+/// <summary>
+/// Render text as a QR code (SVG). Control drops it straight into the page, so it needs
+/// no QR library and never handles a binary response.
+/// </summary>
 app.MapGet("/api/qr", (HttpContext context, string? data) =>
 {
     if (!Admin(context)) return Results.StatusCode(StatusCodes.Status401Unauthorized);
