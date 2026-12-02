@@ -2739,10 +2739,16 @@ function syncNativeHeader() {
       terminal: !el.terminalBtn.hidden,
       export: !el.exportBtn.hidden,
       compact: !el.compactBtn.hidden,
+      address: location.origin,
+      version: app.centerVersion || '',
+      agent: agentLabel(),
+      workspaces: (app.recentWorkspaces || []).slice(0, 8).map(windowsPath),
       bg: token('--panel'),
       fg: token('--text'),
       muted: token('--text-mute'),
       border: token('--border'),
+      card: token('--card'),
+      active: token('--active'),
     }));
   } catch {
   }
@@ -2762,6 +2768,33 @@ window.__SSRun = (action) => {
     default: break;
   }
 };
+
+// The native settings screen owns appearance on the phone; every change lands here so the page
+// repaints without a reload, and the top bar picks up the new colours.
+window.__SSApplyAppearance = (json) => {
+  try {
+    adoptAppearance(JSON.parse(json));
+    saveAppearance();
+    applyAppearance();
+    if (typeof autoGrow === 'function') autoGrow();
+    syncNativeHeader();
+  } catch {
+  }
+};
+
+/** Windows paths get backslashes so the interface can turn them into links. */
+function windowsPath(dir) {
+  return /^[A-Za-z]:[\\/]/.test(dir) ? dir.replace(/\//g, '\\') : dir;
+}
+
+/** "Pi 1.6.0", or empty when the agent has not reported yet. */
+function agentLabel() {
+  const agent = app.agent;
+  if (!agent) return '';
+  const rows = Array.isArray(agent.info) ? agent.info : [];
+  const versionRow = rows.find((row) => /版本|version/i.test(row.label || ''));
+  return [agent.name, versionRow ? versionRow.value : ''].filter(Boolean).join(' ');
+}
 
 /* ---- Model selection ---- */
 
@@ -4463,7 +4496,18 @@ el.filterToggle.addEventListener('click', () => {
 });
 
 
-el.settingsBtn.addEventListener('click', () => switchView('settings'));
+el.settingsBtn.addEventListener('click', () => {
+  // On the phone settings are a native screen; the page never renders its own version.
+  if (nativeShell && typeof nativeShell.openSettings === 'function') {
+    try {
+      nativeShell.openSettings();
+      return;
+    } catch {
+      /* Fall through to the web page if the bridge is gone. */
+    }
+  }
+  switchView('settings');
+});
 el.threadsNav.addEventListener('click', () => switchView('chat'));
 el.skillsNav.addEventListener('click', () => switchView('skills'));
 el.extensionsNav.addEventListener('click', () => switchView('extensions'));

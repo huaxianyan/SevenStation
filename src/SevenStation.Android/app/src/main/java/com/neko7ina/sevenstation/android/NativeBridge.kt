@@ -17,11 +17,17 @@ data class HeaderState(
     val terminal: Boolean = false,
     val export: Boolean = false,
     val compact: Boolean = false,
-    /* Actual colours from the page's stylesheet, so the bar follows the palette and theme in use. */
+    val address: String = "",
+    val coreVersion: String = "",
+    val agent: String = "",
+    val workspaces: List<String> = emptyList(),
+    /* Actual colours from the page's stylesheet, so the bar and the settings screen follow the palette in use. */
     val bg: String = "",
     val fg: String = "",
     val muted: String = "",
     val border: String = "",
+    val card: String = "",
+    val active: String = "",
 )
 
 /**
@@ -31,6 +37,7 @@ data class HeaderState(
 class NativeBridge(
     private val allowedHost: String,
     private val onState: (HeaderState) -> Unit,
+    private val onOpenSettings: () -> Unit,
 ) {
     // Written from onPageStarted on the main thread, read from the JS bridge thread.
     @Volatile
@@ -40,11 +47,27 @@ class NativeBridge(
         pageHost = url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
     }
 
+    /**
+     * Set by the host: returns the current appearance as JSON. Reads SharedPreferences, not
+     * Compose state, because the JS bridge thread calls this outside the main thread.
+     */
+    @Volatile
+    var appearanceProvider: (() -> String)? = null
+
+    @JavascriptInterface
+    fun readAppearance(): String = appearanceProvider?.invoke() ?: ""
+
     @JavascriptInterface
     fun syncState(payload: String) {
         if (pageHost != allowedHost) return
         val state = parse(payload) ?: return
         onState(state)
+    }
+
+    @JavascriptInterface
+    fun openSettings() {
+        if (pageHost != allowedHost) return
+        onOpenSettings()
     }
 
     private fun parse(payload: String): HeaderState? = runCatching {
@@ -58,10 +81,18 @@ class NativeBridge(
             terminal = json.optBoolean("terminal"),
             export = json.optBoolean("export"),
             compact = json.optBoolean("compact"),
+            address = json.optString("address"),
+            coreVersion = json.optString("version"),
+            agent = json.optString("agent"),
+            workspaces = json.optJSONArray("workspaces")?.let { array ->
+                (0 until array.length()).mapNotNull { array.optString(it).ifEmpty { null } }
+            } ?: emptyList(),
             bg = json.optString("bg"),
             fg = json.optString("fg"),
             muted = json.optString("muted"),
             border = json.optString("border"),
+            card = json.optString("card"),
+            active = json.optString("active"),
         )
     }.getOrNull()
 }

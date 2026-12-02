@@ -159,7 +159,7 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
 }
 
 /** Colours arrive as CSS hex from the page; a missing one falls back to the light palette. */
-private fun parseColor(value: String, fallback: Color): Color =
+internal fun parseColor(value: String, fallback: Color): Color =
     if (value.isEmpty()) {
         fallback
     } else {

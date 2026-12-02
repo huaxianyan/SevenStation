@@ -1,5 +1,31 @@
 # 进度
 
+## STATUS-122：Android 设置页原生（2026-12-02）
+
+接着顶栏，把设置页也搬到 Compose。手机上点侧栏的「设置」不再进 Web 那张卡片，而是打开原生屏。
+
+- **存在哪**：外观（主题、配色、字体大小）是**每台设备自己的偏好**，存在 Android 侧 `SharedPreferences`
+  （`AppearanceStore`，与配对信息同一个 `sevenstation` 文件），不进 Core。连接、Agent、工作区只读展示。
+- **页面怎么跟上**：`appearance.js` 启动时先问 `SSNative.readAppearance()`，拿到就用，拿不到才读 localStorage。
+  原生改设置 → `__SSApplyAppearance(json)` → 页面 adopt + `applyAppearance()` + `syncNativeHeader()`，
+  于是页面、顶栏、设置页自身一起换色（实测点「暖砂」整屏立刻变）。
+- **字号**分对话正文 / 过程区 / 界面三个区域各四档，与 Web 版同 id（`s`/`m`/`l`/`xl`）。
+
+窗口层面的修正（一开始没做对，截图里看出来）：
+
+- 状态栏与底部导航栏都是白条。`Box` 现在用页面 `--panel` 色铺满整窗口，两栏改用透明 scrim
+  （`enableEdgeToEdge(statusBarStyle/navigationBarStyle = SystemBarStyle.auto(TRANSPARENT, TRANSPARENT))`），
+  内容自己 `safeDrawingPadding()`。
+- **状态栏图标颜色跟页面亮度走、不跟系统主题**：页面可以被设置页强制成浅色或深色，
+  所以用 `header.bg` 的亮度算 `isAppearanceLightStatusBars` / `isAppearanceLightNavigationBars`。
+
+真机验证：主题（跟随系统/浅色/深色）、四个配色、三个区字号都实时生效且重启后仍在；
+连接显示地址与 Core 版本（0.5.25.0），Agent 显示「Pi 1.7.0」，最近工作区列出三条。
+顺手把工作区路径的正斜杠统一成反斜杠，界面才会把它们做成可点链接。
+
+遗留：侧栏仍是 Web 的（抽屉从顶栏下方展开）；模型选择、技能、扩展页也还在 Web 里。
+
+
 ## STATUS-121：Android 顶栏改原生（2026-12-02）
 
 手机上顶栏一行塞了面包屑、上下文占用和四个图标，被压成 `帮…`。用户定的路线是渐进原生化：

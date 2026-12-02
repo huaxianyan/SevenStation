@@ -53,21 +53,56 @@ const appearance = {
   fonts: { body: 'm', work: 'm', ui: 'm' },
 };
 
-(function loadAppearance() {
-  try {
-    const theme = localStorage.getItem('sevenstation.theme');
-    const palette = localStorage.getItem('sevenstation.palette');
-    const bubble = localStorage.getItem('sevenstation.bubble');
-    if (THEMES.some((entry) => entry.id === theme)) appearance.theme = theme;
-    if (PALETTES.some((entry) => entry.id === palette)) appearance.palette = palette;
-    if (BUBBLE_TONES.some((entry) => entry.id === bubble)) appearance.bubble = bubble;
-
-    const fonts = JSON.parse(localStorage.getItem('sevenstation.fonts') || '{}');
-    for (const region of FONT_REGIONS) {
-      if (FONT_STEPS.some((step) => step.id === fonts[region.id])) {
-        appearance.fonts[region.id] = fonts[region.id];
-      }
+/**
+ * Take a set of values from wherever they came from (native settings or localStorage), keeping
+ * only the known ids so a stale or partial source cannot put the page in an unknown state.
+ */
+function adoptAppearance(raw) {
+  if (!raw || typeof raw !== 'object') return;
+  if (THEMES.some((entry) => entry.id === raw.theme)) appearance.theme = raw.theme;
+  if (PALETTES.some((entry) => entry.id === raw.palette)) appearance.palette = raw.palette;
+  if (BUBBLE_TONES.some((entry) => entry.id === raw.bubble)) appearance.bubble = raw.bubble;
+  const fonts = raw.fonts || {};
+  for (const region of FONT_REGIONS) {
+    if (FONT_STEPS.some((step) => step.id === fonts[region.id])) {
+      appearance.fonts[region.id] = fonts[region.id];
     }
+  }
+}
+
+function saveAppearance() {
+  try {
+    localStorage.setItem('sevenstation.theme', appearance.theme);
+    localStorage.setItem('sevenstation.palette', appearance.palette);
+    localStorage.setItem('sevenstation.bubble', appearance.bubble);
+    localStorage.setItem('sevenstation.fonts', JSON.stringify(appearance.fonts));
+  } catch {
+    /* Storage unavailable: applies to this session only. */
+  }
+}
+
+(function loadAppearance() {
+  // On the phone the native settings screen owns these values and stores them itself; localStorage
+  // is the desktop and browser path.
+  const shell = window.SSNative;
+  if (shell && typeof shell.readAppearance === 'function') {
+    try {
+      const json = shell.readAppearance();
+      if (json) {
+        adoptAppearance(JSON.parse(json));
+        return;
+      }
+    } catch {
+      /* Bridge unavailable: fall through to storage. */
+    }
+  }
+  try {
+    adoptAppearance({
+      theme: localStorage.getItem('sevenstation.theme'),
+      palette: localStorage.getItem('sevenstation.palette'),
+      bubble: localStorage.getItem('sevenstation.bubble'),
+      fonts: JSON.parse(localStorage.getItem('sevenstation.fonts') || '{}'),
+    });
   } catch {
     /* Storage unavailable: fall back to follow-system, paper, follow-theme. */
   }
@@ -107,10 +142,7 @@ function setAppearance(patch) {
     }
   }
   try {
-    localStorage.setItem('sevenstation.theme', appearance.theme);
-    localStorage.setItem('sevenstation.palette', appearance.palette);
-    localStorage.setItem('sevenstation.bubble', appearance.bubble);
-    localStorage.setItem('sevenstation.fonts', JSON.stringify(appearance.fonts));
+    saveAppearance();
   } catch {
     /* Storage unavailable: applies to this session only. */
   }

@@ -14,6 +14,7 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,11 +35,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.viewinterop.AndroidView
+import org.json.JSONObject
 
 /**
  * The Core web UI. Seven Station lives in the page; on the phone this layer only puts it
@@ -55,9 +60,14 @@ fun WebScreen(
     var loading by remember { mutableStateOf(true) }
     var failure by remember { mutableStateOf<String?>(null) }
     var header by remember { mutableStateOf(HeaderState()) }
+    var settingsOpen by remember { mutableStateOf(false) }
 
     // Android 17 gates every LAN connection behind ACCESS_LOCAL_NETWORK; without it a WebView load fails with net::ERR_LOCAL_NETWORK_PERMISSION_MISSING.
     val context = LocalContext.current
+
+    val appearanceStore = remember { AppearanceStore(context) }
+    var appearance by remember { mutableStateOf(appearanceStore.value) }
+
     val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
     val lacksLocalNetwork = asksLocalNetwork &&
         context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
@@ -70,10 +80,26 @@ fun WebScreen(
         if (lacksLocalNetwork) permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
     }
 
+    // Bar icons follow the page background: the page may be forced light or dark from settings,
+    // so the system theme is not the right signal here.
+    val barView = LocalView.current
+    LaunchedEffect(header.bg) {
+        val activity = context.findActivity() ?: return@LaunchedEffect
+        val dark = isDarkColor(parseColor(header.bg, Color(0xFFF7F7F9)))
+        WindowCompat.getInsetsController(activity.window, barView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
     // Back goes through the web history first, then returns to the pairing page (targetSdk 36 no longer calls onBackPressed, so this takes the compatibility path).
     BackHandler(enabled = true) {
         val view = webView
-        if (view != null && view.canGoBack()) view.goBack() else onLeave()
+        when {
+            settingsOpen -> settingsOpen = false
+            view != null && view.canGoBack() -> view.goBack()
+            else -> onLeave()
+        }
     }
 
     DisposableEffect(Unit) {
@@ -86,123 +112,165 @@ fun WebScreen(
         }
     }
 
-    Column(
+    // The window itself is painted with the page colour: with edge-to-edge the status bar strip
+    // shows whatever is behind it, and a Material surface there would not match the thread.
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .safeDrawingPadding(),
+            .background(parseColor(header.bg, Color(0xFFF7F7F9))),
     ) {
-        NativeTopBar(
-            state = header,
-            onAction = { action ->
-                webView?.evaluateJavascript("window.__SSRun('" + action + "')", null)
-            },
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            NativeTopBar(
+                state = header,
+                onAction = { action ->
+                    webView?.evaluateJavascript("window.__SSRun('" + action + "')", null)
+                },
+            )
 
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { context ->
-                    WebView(context).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
-                        // Never let the page open a new window: the desktop shell got burned by this (Tauri ignores NewWindowRequested), so navigation stays in the same WebView.
-                        settings.setSupportMultipleWindows(false)
-                        settings.userAgentString = settings.userAgentString + " SevenStationAndroid/0.1.0"
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        WebView(context).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.mediaPlaybackRequiresUserGesture = false
+                            // Never let the page open a new window: the desktop shell got burned by this (Tauri ignores NewWindowRequested), so navigation stays in the same WebView.
+                            settings.setSupportMultipleWindows(false)
+                            settings.userAgentString = settings.userAgentString + " SevenStationAndroid/0.1.0"
 
-                        // The page hides its own top bar once this object exists and reports header facts through it.
-                        val bridge = NativeBridge(target.host) { state ->
-                            Handler(Looper.getMainLooper()).post { header = state }
-                        }
-                        addJavascriptInterface(bridge, "SSNative")
+                            // The page hides its own top bar once this object exists and reports header facts through it.
+                            val bridge = NativeBridge(
+                                allowedHost = target.host,
+                                onState = { state -> Handler(Looper.getMainLooper()).post { header = state } },
+                                onOpenSettings = { Handler(Looper.getMainLooper()).post { settingsOpen = true } },
+                            )
+                            // Settings are native on the phone; the page adopts this before it renders.
+                            bridge.appearanceProvider = { appearanceStore.value.toJson() }
+                            addJavascriptInterface(bridge, "SSNative")
 
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                bridge.notePageUrl(url)
-                                loading = true
-                                failure = null
-                            }
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                    bridge.notePageUrl(url)
+                                    loading = true
+                                    failure = null
+                                }
 
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                loading = false
-                            }
-
-                            override fun onReceivedError(
-                                view: WebView?,
-                                request: WebResourceRequest?,
-                                error: android.webkit.WebResourceError?,
-                            ) {
-                                // Only main-document failures are reported; a failing subresource does not affect the page.
-                                if (request?.isForMainFrame == true) {
+                                override fun onPageFinished(view: WebView?, url: String?) {
                                     loading = false
-                                    failure = error?.description?.toString()
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: android.webkit.WebResourceError?,
+                                ) {
+                                    // Only main-document failures are reported; a failing subresource does not affect the page.
+                                    if (request?.isForMainFrame == true) {
+                                        loading = false
+                                        failure = error?.description?.toString()
+                                    }
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView,
+                                    request: WebResourceRequest,
+                                ): Boolean {
+                                    val host = request.url.host ?: return true
+                                    // Only private networks are allowed; anything that is not http(s) goes back to the system.
+                                    return !WebTarget.isPrivateHost(host)
                                 }
                             }
 
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView,
-                                request: WebResourceRequest,
-                            ): Boolean {
-                                val host = request.url.host ?: return true
-                                // Only private networks are allowed; anything that is not http(s) goes back to the system.
-                                return !WebTarget.isPrivateHost(host)
-                            }
+                            loadUrl(target.pageUrl)
+                            webView = this
                         }
+                    },
+                    update = { view -> if (webView !== view) webView = view },
+                )
 
-                        loadUrl(target.pageUrl)
-                        webView = this
-                    }
-                },
-                update = { view -> if (webView !== view) webView = view },
-            )
+                if (loading) {
+                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                }
 
-            if (loading) {
-                CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
-            }
-
-            failure?.let { message ->
-                val blocked = message.contains("LOCAL_NETWORK")
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "打不开 ${target.baseUrl}",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = if (blocked) {
-                            "连本地网络需要授权，点下面的按钮，允许之后就能连上。"
-                        } else {
-                            message
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
-                    Row(modifier = Modifier.padding(top = 20.dp)) {
-                        if (blocked) {
-                            Button(onClick = { permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
-                                Text("授权")
+                failure?.let { message ->
+                    val blocked = message.contains("LOCAL_NETWORK")
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "打不开 ${target.baseUrl}",
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            text = if (blocked) {
+                                "连本地网络需要授权，点下面的按钮，允许之后就能连上。"
+                            } else {
+                                message
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 8.dp),
+                        )
+                        Row(modifier = Modifier.padding(top = 20.dp)) {
+                            if (blocked) {
+                                Button(onClick = { permission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK) }) {
+                                    Text("授权")
+                                }
+                            } else {
+                                Button(onClick = { webView?.reload() }) {
+                                    Text("重试")
+                                }
                             }
-                        } else {
-                            Button(onClick = { webView?.reload() }) {
-                                Text("重试")
+                            TextButton(onClick = onReset, modifier = Modifier.padding(start = 8.dp)) {
+                                Text("重新配对")
                             }
-                        }
-                        TextButton(onClick = onReset, modifier = Modifier.padding(start = 8.dp)) {
-                            Text("重新配对")
                         }
                     }
                 }
             }
         }
+
+        if (settingsOpen) {
+            SettingsScreen(
+                appearance = appearance,
+                info = header,
+                onChange = { updated ->
+                    appearance = updated
+                    appearanceStore.value = updated
+                    val literal = JSONObject.quote(updated.toJson())
+                    webView?.evaluateJavascript(
+                        "window.__SSApplyAppearance && window.__SSApplyAppearance($literal)",
+                        null,
+                    )
+                },
+                onClose = { settingsOpen = false },
+            )
+        }
     }
 }
+
+/** Walks theme wrappers up to the hosting activity. */
+internal fun android.content.Context.findActivity(): android.app.Activity? {
+    var current: android.content.Context = this
+    while (current is android.content.ContextWrapper) {
+        if (current is android.app.Activity) return current
+        current = current.baseContext
+    }
+    return null
+}
+
+internal fun isDarkColor(color: Color): Boolean =
+    0.299f * color.red + 0.587f * color.green + 0.114f * color.blue < 0.5f
