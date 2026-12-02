@@ -1381,7 +1381,8 @@ const STEP_KINDS = {
 };
 
 const STEP_ICONS = {
-  term: '<path d="M5 6.5 8.5 10 5 13.5"/><path d="M11.5 14h7"/>',
+  // 与文字基线对齐：箭头居中于 24 框（7.5~16.5），下划线落在 18，接近汉字底部。
+  term: '<path d="M5 7.5 10 12 5 16.5"/><path d="M13 18h7"/>',
   read: '<path d="M6.5 4.5h7l4 4v11h-11z"/><path d="M9.5 12h5M9.5 15.5h5"/>',
   write: '<path d="M6.5 4.5h11v15h-11z"/><path d="M9.5 9h5M9.5 12.5h5M9.5 16h3"/>',
   edit: '<path d="M6.5 4.5h7l4 4v11h-11z"/><path d="M13.5 4.5v4h4"/><path d="M9.5 14.5h5"/>',
