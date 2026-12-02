@@ -22,6 +22,11 @@
 **本机其实早就有 JDK 17**：`C:\Users\7inaBranford\scoop\apps\temurin17-jdk\current`（Temurin 17.0.20.1），`JAVA_HOME` 也配好了。
 之前为了编译 Android 下载到 `work/jdk17x` 的那份（305MB）已删，`assembleDebug` 用系统 JDK 重新跑过，正常。
 
+**真机跑完了一轮**（阶段 0 验收）：发消息 → 用户气泡立即出现 → 工作步骤 → 流式正文 → 结束，
+路径渲染成可点链接，模型是 `auto / Deepseek-V4.1-Flash`。顺带抓到一处界面 bug：新建对话的工作区输入框
+placeholder 写成 `'D:\work\project'`，JS 里 `\w`、`\p` 不是合法转义，反斜杠被吃掉，显示成 `D:workproject`。
+已改成双反斜杠，重新构建后真机确认。
+
 验证还剩一件：扫码必须真人拿手机对着屏幕，adb 无法模拟相机。
 
 

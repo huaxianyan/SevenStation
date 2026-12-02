@@ -4231,7 +4231,7 @@ function askCwd() {
 
   const input = document.createElement('input');
   input.type = 'text';
-  input.placeholder = 'D:\work\project';
+  input.placeholder = 'D:\\work\\project';
   input.value = app.cwdDraft || app.lastCwd || app.activeCwd || '';
   app.cwdDraft = null;
   inputRow.appendChild(input);
