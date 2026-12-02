@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 启动瞬间的底色，界面本身由 Compose 画。 -->
+    <!-- Background colour during launch; the UI itself is drawn by Compose. -->
     <style name="Theme.SevenStation" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/launch_background</item>
     </style>

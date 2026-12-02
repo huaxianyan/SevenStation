@@ -5,8 +5,8 @@ description = "Seven Station 中心控制台"
 edition = "2021"
 rust-version = "1.88"
 
-# Cargo 的 crate 名不允许带点，所以产物是 sevenstation-control.exe，
-# 打包时改名为 SevenStation.Control.exe（和 SevenStation.Core.exe 对齐）。
+# Cargo crate names cannot contain dots, so the artifact is sevenstation-control.exe;
+# the installer renames it to SevenStation.Control.exe (aligned with SevenStation.Core.exe).
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

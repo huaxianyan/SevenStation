@@ -20,7 +20,7 @@ tauri-plugin-single-instance = "2"
 time = { version = "0.3", features = ["formatting", "local-offset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# 安装程序把中心地址与令牌写进 HKLM，客户端启动时先读它。
+# The installer writes the Core address and token into HKLM; the client reads them at startup.
 
 [profile.release]
 codegen-units = 1
