@@ -1,5 +1,24 @@
 # 进度
 
+## STATUS-123：三个真机反馈修复（2026-12-02）
+
+用户报的问题，都修了。
+
+**一、切深色会断连**。根因是 Activity 没声明 `configChanges="uiMode"`，切深浅色时整个 Activity 重建、
+WebView 跟着重载：连接断开、滚动位置和输入内容全丢。补上 `uiMode|fontScale|screenSize|…` 后 Activity 不重建，
+页面靠自己的 `prefers-color-scheme` 监听原地换色，连接不动、滚动位置保住。
+但这样就暴露出第二层：页面换完色没告诉原生，顶栏还停在旧色。`appearance.js` 的系统切换监听里
+要同时调 `syncNativeHeader()`（页面与壳的配色约定反过来也靠这行喂）。
+
+**二、`⋯` 菜单跑到屏幕左边**。`DropdownMenu` 自己往左挪到能放下，锚点在最右侧时它只能横跨全屏。
+改成 `Popup`：`Alignment.TopEnd` + 偏移 `(-12dp, 58dp)`，菜单宽度固定 248dp，上下文占用改成左键右值一行。
+
+**三、侧栏顶部的收起行多余**。原生已经有 `≡`，Web 侧栏那行只在非壳环境有用：
+`.native-shell .sidebar-head { display: none; }`。
+
+正文与侧栏内容继续用 Web，这轮不动。
+
+
 ## STATUS-122：Android 设置页原生（2026-12-02）
 
 接着顶栏，把设置页也搬到 Compose。手机上点侧栏的「设置」不再进 Web 那张卡片，而是打开原生屏。

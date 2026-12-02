@@ -2,23 +2,26 @@ package com.neko7ina.sevenstation.android
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,15 +31,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
 
 /**
  * The phone top bar, drawn natively. The page hides its own bar once [NativeBridge] is present,
  * so everything that used to be squeezed into one 50 px line lives in a menu here.
  *
- * Colours are taken from the palette in styles.css rather than the Material scheme: the page
- * owns the theme, and a bar in a different shade next to it looks broken.
+ * Colours come from the page's stylesheet: the page owns the theme, and a bar in a different
+ * shade next to it looks broken.
  */
 @Composable
 fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
@@ -88,73 +94,62 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = foreground)
             }
-            DropdownMenu(
-                expanded = menu,
-                onDismissRequest = { menu = false },
-                containerColor = background,
-                border = BorderStroke(1.dp, border),
-            ) {
-                val colors = MenuDefaults.itemColors(textColor = foreground, disabledTextColor = muted)
-                if (state.usage.isNotEmpty()) {
-                    DropdownMenuItem(
-                        text = { Text("上下文 ${state.usage}") },
-                        onClick = {},
-                        enabled = false,
-                        colors = colors,
-                    )
-                    HorizontalDivider(color = border)
-                }
-                if (state.compact) {
-                    DropdownMenuItem(
-                        text = { Text("压缩上下文") },
-                        onClick = {
-                            menu = false
-                            onAction("compact")
-                        },
-                        colors = colors,
-                    )
-                }
-                if (state.files) {
-                    DropdownMenuItem(
-                        text = { Text("工作区文件") },
-                        onClick = {
-                            menu = false
-                            onAction("files")
-                        },
-                        colors = colors,
-                    )
-                }
-                if (state.terminal) {
-                    DropdownMenuItem(
-                        text = { Text("终端") },
-                        onClick = {
-                            menu = false
-                            onAction("terminal")
-                        },
-                        colors = colors,
-                    )
-                }
-                if (state.export) {
-                    DropdownMenuItem(
-                        text = { Text("导出为 Markdown") },
-                        onClick = {
-                            menu = false
-                            onAction("export")
-                        },
-                        colors = colors,
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text("新建对话") },
-                    onClick = {
-                        menu = false
-                        onAction("newSession")
-                    },
-                    colors = colors,
-                )
-            }
         }
         HorizontalDivider(color = border)
+    }
+
+    if (menu) {
+        // Anchored to the window corner rather than to the button: a drop-down menu would shift
+        // itself left until it fits, which on a phone puts it across the whole screen.
+        val density = LocalDensity.current
+        Popup(
+            alignment = Alignment.TopEnd,
+            offset = with(density) { IntOffset(-12.dp.roundToPx(), 58.dp.roundToPx()) },
+            onDismissRequest = { menu = false },
+        ) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = background,
+                border = BorderStroke(1.dp, border),
+                shadowElevation = 12.dp,
+            ) {
+                Column(modifier = Modifier.width(248.dp).padding(vertical = 6.dp)) {
+                    if (state.usage.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("上下文", style = MaterialTheme.typography.labelMedium, color = muted)
+                            Text(state.usage, style = MaterialTheme.typography.labelMedium, color = muted)
+                        }
+                        HorizontalDivider(color = border)
+                    }
+                    val pick: (String) -> Unit = { action ->
+                        menu = false
+                        onAction(action)
+                    }
+                    if (state.compact) MenuItem("压缩上下文", foreground) { pick("compact") }
+                    if (state.files) MenuItem("工作区文件", foreground) { pick("files") }
+                    if (state.terminal) MenuItem("终端", foreground) { pick("terminal") }
+                    if (state.export) MenuItem("导出为 Markdown", foreground) { pick("export") }
+                    MenuItem("新建对话", foreground) { pick("newSession") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MenuItem(text: String, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+    ) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
     }
 }
 

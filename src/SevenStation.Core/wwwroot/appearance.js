@@ -153,5 +153,8 @@ applyAppearance();
 
 /* The follow-system choice must track the system switch. */
 systemDark.addEventListener('change', () => {
-  if (appearance.theme === 'system') applyAppearance();
+  if (appearance.theme !== 'system') return;
+  applyAppearance();
+  // The native bar and the system bars read their colours from the page, so they need the news too.
+  if (typeof syncNativeHeader === 'function') syncNativeHeader();
 });
