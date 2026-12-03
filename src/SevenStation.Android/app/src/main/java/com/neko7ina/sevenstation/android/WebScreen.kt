@@ -612,6 +612,10 @@ fun WebScreen(
                             pageCall("closeSidebar")
                             evaluate(listCallJs("delete", id))
                         },
+                        onRename = { id ->
+                            pageCall("closeSidebar")
+                            evaluate(listCallJs("rename", id))
+                        },
                         onSettings = { settingsOpen = true },
                     )
                 }

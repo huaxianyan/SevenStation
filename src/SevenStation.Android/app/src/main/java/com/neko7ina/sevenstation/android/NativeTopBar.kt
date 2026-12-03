@@ -19,6 +19,9 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -91,68 +94,71 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
                     color = muted,
                 )
             }
-            IconButton(onClick = { menu = !menu }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = foreground)
-            }
-        }
-        HorizontalDivider(color = border)
-    }
-
-    if (menu) {
-        // Anchored to the window corner rather than to the button: a drop-down menu would shift
-        // itself left until it fits, which on a phone puts it across the whole screen.
-        val density = LocalDensity.current
-        Popup(
-            alignment = Alignment.TopEnd,
-            offset = with(density) { IntOffset(-12.dp.roundToPx(), 58.dp.roundToPx()) },
-            onDismissRequest = { menu = false },
-        ) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = background,
-                border = BorderStroke(1.dp, border),
-                shadowElevation = 12.dp,
-            ) {
-                Column(modifier = Modifier.width(248.dp).padding(vertical = 6.dp)) {
+            // The menu anchors to this box, so it opens under the button instead of being shifted
+            // left to fit; M3 draws the sheet itself.
+            Box {
+                IconButton(onClick = { menu = !menu }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = foreground)
+                }
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    containerColor = background,
+                    shape = RoundedCornerShape(12.dp),
+                    tonalElevation = 0.dp,
+                ) {
                     if (state.usage.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("上下文", style = MaterialTheme.typography.labelMedium, color = muted)
-                            Text(state.usage, style = MaterialTheme.typography.labelMedium, color = muted)
-                        }
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("上下文", style = MaterialTheme.typography.labelMedium, color = muted)
+                                    Text(state.usage, style = MaterialTheme.typography.labelMedium, color = muted)
+                                }
+                            },
+                            onClick = {},
+                            enabled = false,
+                            colors = MenuDefaults.itemColors(
+                                textColor = foreground,
+                                disabledTextColor = muted,
+                            ),
+                        )
                         HorizontalDivider(color = border)
                     }
                     val pick: (String) -> Unit = { action ->
                         menu = false
                         onAction(action)
                     }
-                    if (state.compact) MenuItem("压缩上下文", foreground) { pick("compact") }
-                    if (state.files) MenuItem("工作区文件", foreground) { pick("files") }
-                    if (state.terminal) MenuItem("终端", foreground) { pick("terminal") }
-                    if (state.export) MenuItem("导出为 Markdown", foreground) { pick("export") }
-                    MenuItem("新建对话", foreground) { pick("newSession") }
+                    if (state.compact) {
+                        MenuAction("压缩上下文", foreground) { pick("compact") }
+                    }
+                    if (state.files) {
+                        MenuAction("工作区文件", foreground) { pick("files") }
+                    }
+                    if (state.terminal) {
+                        MenuAction("终端", foreground) { pick("terminal") }
+                    }
+                    if (state.export) {
+                        MenuAction("导出为 Markdown", foreground) { pick("export") }
+                    }
                     HorizontalDivider(color = border)
-                    MenuItem("设置", foreground) { pick("settings") }
+                    MenuAction("设置", foreground) { pick("settings") }
                 }
             }
         }
+        HorizontalDivider(color = border)
     }
 }
 
 @Composable
-private fun MenuItem(text: String, color: Color, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 11.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
-    }
+private fun MenuAction(text: String, color: Color, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(text, style = MaterialTheme.typography.bodyMedium) },
+        onClick = onClick,
+        colors = MenuDefaults.itemColors(textColor = color),
+    )
 }
 
 /** Colours arrive as CSS hex from the page; a missing one falls back to the light palette. */

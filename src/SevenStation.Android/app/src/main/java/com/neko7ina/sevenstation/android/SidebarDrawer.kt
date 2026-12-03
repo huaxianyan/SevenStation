@@ -1,5 +1,9 @@
 package com.neko7ina.sevenstation.android
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +69,7 @@ fun SidebarContent(
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
     onDelete: (String) -> Unit,
+    onRename: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
     var searching by remember { mutableStateOf(false) }
@@ -183,7 +188,8 @@ fun SidebarContent(
                             conversation = conversation,
                             selected = conversation.id == state.currentId,
                             onOpen = { onOpen(conversation.id) },
-                            onLongPress = { onDelete(conversation.id) },
+                            onDelete = { onDelete(conversation.id) },
+                            onRename = { onRename(conversation.id) },
                         )
                     }
                 }
@@ -205,13 +211,16 @@ fun SidebarContent(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRow(
     conversation: ConversationItem,
     selected: Boolean,
     onOpen: () -> Unit,
-    onLongPress: () -> Unit,
+    onDelete: () -> Unit,
+    onRename: () -> Unit,
 ) {
+    var menuOpen by remember { mutableStateOf(false) }
     val container = if (selected) {
         MaterialTheme.colorScheme.secondaryContainer
     } else {
@@ -223,16 +232,40 @@ private fun ConversationRow(
         MaterialTheme.colorScheme.onSurface
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 1.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(container)
-            .clickable(onClick = onOpen)
-            .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Box {
+        // Long press opens the row menu; a plain tap still just opens the conversation.
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+        ) {
+            DropdownMenuItem(
+                text = { Text("重命名") },
+                onClick = {
+                    menuOpen = false
+                    onRename()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("删除") },
+                onClick = {
+                    menuOpen = false
+                    onDelete()
+                },
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 1.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(container)
+                .combinedClickable(
+                    onClick = onOpen,
+                    onLongClick = { menuOpen = true },
+                )
+                .padding(start = 16.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = conversation.title,
@@ -260,8 +293,9 @@ private fun ConversationRow(
                 )
             }
         }
-        Spacer(Modifier.width(10.dp))
-        StatusMark(conversation)
+            Spacer(Modifier.width(10.dp))
+            StatusMark(conversation)
+        }
     }
 }
 
