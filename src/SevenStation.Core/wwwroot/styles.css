@@ -256,9 +256,12 @@
 
 [hidden] { display: none !important; }
 
+/* html carries the background too: it is the canvas the WebView paints before body lays out,
+ * so leaving it unset flashes white on every repaint in a dark theme. */
 html, body {
   height: 100%;
   margin: 0;
+  background: var(--page);
 }
 
 body {

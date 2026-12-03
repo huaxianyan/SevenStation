@@ -289,8 +289,12 @@ fun WebScreen(
     // The window itself is painted with the page colour: with edge-to-edge the status bar strip
     // shows whatever is behind it, and a Material surface there would not match the thread.
     // Keeps the WebView's own background in step with the page, so a repaint never exposes white.
-    LaunchedEffect(header.bg) {
-        webView?.setBackgroundColor(parseColor(header.bg, Color(0xFFF7F7F9)).toArgb())
+    // The fallback is the theme surface: header.bg is empty until the page reports its colours,
+    // and falling back to a light constant made the very first frame white in a dark theme.
+    val surfaceFallback = MaterialTheme.colorScheme.surface
+    val webBackground = parseColor(header.bg, surfaceFallback)
+    LaunchedEffect(webBackground) {
+        webView?.setBackgroundColor(webBackground.toArgb())
     }
 
     // The drawer and the top bar both drive the page through these two.
@@ -328,7 +332,7 @@ fun WebScreen(
                             // The WebView paints white by default and shows through wherever the page
                             // is still repainting - a white flash on every conversation switch in a
                             // dark theme. Start from the page colour and keep it in step below.
-                            setBackgroundColor(parseColor(header.bg, Color(0xFFF7F7F9)).toArgb())
+                            setBackgroundColor(webBackground.toArgb())
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
                             settings.mediaPlaybackRequiresUserGesture = false
