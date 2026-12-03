@@ -33,4 +33,9 @@ src/SevenStation.Android/app/build/
 src/SevenStation.Android/local.properties
 *.apk
 *.aab
+
+# Android 签名材料只存本机与备份，不进仓库
+*.jks
+*.keystore
+keystore.properties
 .kotlin/
