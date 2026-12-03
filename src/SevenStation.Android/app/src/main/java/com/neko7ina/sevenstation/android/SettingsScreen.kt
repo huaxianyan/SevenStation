@@ -362,6 +362,15 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                     TunnelField("网络密钥", tunnel.secret, password = true) {
                         onChange(tunnel.copy(secret = it))
                     }
+                    // easyTier needs a virtual address to identify this node; without one the peers
+                    // list shows virtual_ipv4: null and nothing can be routed to us.
+                    TunnelField(
+                        "本机虚拟 IP",
+                        tunnel.ipv4,
+                        placeholder = "10.77.7.88/24",
+                    ) {
+                        onChange(tunnel.copy(ipv4 = it))
+                    }
                     TunnelField("Core 虚拟地址", tunnel.host, placeholder = "10.126.126.1:8787") {
                         onChange(tunnel.copy(host = it))
                     }
@@ -373,6 +382,12 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                             text = "填完网络名、密钥与 Core 虚拟地址后才会启用",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (tunnel.ipv4.isBlank()) {
+                        Text(
+                            text = "本机虚拟 IP 留空时 easyTier 不会给这个节点分配地址，多数情况下连不上",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
                         )
                     }
 

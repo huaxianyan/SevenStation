@@ -30,6 +30,7 @@ object EasyTierTunnel {
      * without starting anything.
      */
     fun configOf(config: TunnelConfig): String {
+        val selfAddress = if (config.ipv4.isBlank()) "" else "ipv4 = \"${config.ipv4.trim()}\"\n"
         val peers = if (config.relay.isBlank()) {
             ""
         } else {
@@ -44,7 +45,7 @@ object EasyTierTunnel {
             hostname = "sevenstation-android"
             instance_name = "$InstanceName"
             instance_id = "$InstanceId"
-
+            $selfAddress
             [network_identity]
             network_name = "${config.network.trim()}"
             network_secret = "${config.secret.trim()}"

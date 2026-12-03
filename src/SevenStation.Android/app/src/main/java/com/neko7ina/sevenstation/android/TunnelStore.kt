@@ -11,6 +11,7 @@ data class TunnelConfig(
     val enabled: Boolean = false,
     val network: String = "",
     val secret: String = "",
+    val ipv4: String = "",
     val host: String = "",
     val relay: String = "",
 ) {
@@ -27,6 +28,7 @@ class TunnelStore(context: Context) {
             enabled = prefs.getBoolean(KEY_ENABLED, false),
             network = prefs.getString(KEY_NETWORK, null) ?: "",
             secret = prefs.getString(KEY_SECRET, null) ?: "",
+            ipv4 = prefs.getString(KEY_IPV4, null) ?: "",
             host = prefs.getString(KEY_HOST, null) ?: "",
             relay = prefs.getString(KEY_RELAY, null) ?: "",
         )
@@ -35,6 +37,7 @@ class TunnelStore(context: Context) {
                 .putBoolean(KEY_ENABLED, value.enabled)
                 .putString(KEY_NETWORK, value.network)
                 .putString(KEY_SECRET, value.secret)
+                .putString(KEY_IPV4, value.ipv4)
                 .putString(KEY_HOST, value.host)
                 .putString(KEY_RELAY, value.relay)
                 .apply()
@@ -45,6 +48,7 @@ class TunnelStore(context: Context) {
         const val KEY_ENABLED = "tunnel.enabled"
         const val KEY_NETWORK = "tunnel.network"
         const val KEY_SECRET = "tunnel.secret"
+        const val KEY_IPV4 = "tunnel.ipv4"
         const val KEY_HOST = "tunnel.host"
         const val KEY_RELAY = "tunnel.relay"
     }
