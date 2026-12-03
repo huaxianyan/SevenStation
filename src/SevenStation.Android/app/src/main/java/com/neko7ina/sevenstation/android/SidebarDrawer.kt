@@ -95,25 +95,29 @@ fun SidebarContent(
                 .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Same launcher icon the boot screen draws, so the drawer does not invent its own mark.
+            // The launcher icon carries its own near-black plate, which disappears against a dark
+            // drawer. Wrapping it in a dynamic-colour container keeps the mark visible in both themes
+            // and is what Material You does with app icons anyway.
             val logo = rememberLauncherLogo()
-            if (logo != null) {
-                Image(
-                    bitmap = logo,
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.primary),
-                    contentAlignment = Alignment.Center,
-                ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (logo != null) {
+                    Image(
+                        bitmap = logo,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(7.dp)),
+                    )
+                } else {
                     Text(
-                        text = "S",
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        text = "π",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
