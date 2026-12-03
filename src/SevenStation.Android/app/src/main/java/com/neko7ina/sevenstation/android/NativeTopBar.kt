@@ -143,8 +143,6 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
                     if (state.export) {
                         MenuAction("导出为 Markdown", foreground) { pick("export") }
                     }
-                    HorizontalDivider(color = border)
-                    MenuAction("设置", foreground) { pick("settings") }
                 }
             }
         }
