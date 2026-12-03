@@ -1,5 +1,31 @@
 # 进度
 
+## STATUS-140：Android 0.5.25 出包（2026-12-03）
+
+Android 客户端第一次能出可覆盖安装的 APK。这一轮解决的都是「装不上 / 装上看不到 / 装完数据没了」这类出包问题。
+
+**签名**：release keystore 放在本机 `%USERPROFILE%\AndroidSigning\SevenStation\`，同时备份到 NAS 的
+`\\Siren\homes\NeKo7inA\Dev\Android Signing\SevenStation\`。两处各有一份口令说明，丢了就再也签不出能覆盖更新的包。
+构建脚本 `scripts/build-android.ps1` 读 `SEVENSTATION_ANDROID_KEYSTORE` / `_PASSWORD` / `_ALIAS`，没配就报错退出。
+
+**包体积从 78 MB 降到 33.9 MB**：之前把四个 ABI 的 EasyTier JNI 全打进去了。真机是 arm64，
+`abiFilters` 只留 `arm64-v8a`。要发别的架构再加，别默认全带上。
+
+**debug 与 release 必须同签名**，否则 `adb install -r` 报 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，
+手机上只能先卸载——那会把配对信息一起清掉。所以 debug 变体也用 release keystore 签，
+两边装来装去都不丢数据（实测：装 release 覆盖 debug，配对、隧道配置、设置全在）。
+
+**图标**：`roundIcon` 之前指向一个不存在的 mipmap，桌面显示成系统默认的安卓头。
+现在只留自适应图标 `mipmap-anydpi/ic_launcher.xml`，`roundIcon` 与 `icon` 都指向它。
+
+**日志导出**（关于页 → 诊断）：`AppLog` 把连接、隧道、页面加载的关��写进 `files/logs/app.log`（滚动到 200 KB 截断），
+点导出走 `FileProvider` + 分享面板。踩了一个坑：`Intent.createChooser` 会丢掉内层 intent 的
+`FLAG_GRANT_READ_URI_PERMISSION`，**chooser 自己也要加一次**，否则系统分享面板读不到文件。
+日志里那几条 `Permission Denial: ... FileProvider ... not exported` 是分享面板想生成预览图的警告，不影响分享，别当故障。
+
+**局域网权限**：targetSdk 37 下首次加载页面会弹「附近设备」，那是 `ACCESS_LOCAL_NETWORK`。
+拒绝的话 WebView 报 `ERR_LOCAL_NETWORK_PERMISSION_MISSING`，底层表现为超时。
+
 ## STATUS-139：蜂窝下走隧道能进页面（2026-12-03）
 
 把手机切到蜂窝数据（Core 在局域网里不可达）打开 App，验证「局域网优先、失败走隧道」这条链。

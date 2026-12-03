@@ -31,6 +31,12 @@ android {
         targetSdk { version = release(37) }
         versionCode = 50525
         versionName = "0.5.25"
+
+        // easyTier ships arm64 only; a 32-bit device would fail in System.loadLibrary instead of
+        // degrading, so the other ABIs are cut rather than packaged half-working.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -49,6 +55,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Same key as release, so a debug build can be installed over a release one and back
+            // without wiping the pairing data (different keys force an uninstall).
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = false
             if (keystorePropertiesFile.exists()) {

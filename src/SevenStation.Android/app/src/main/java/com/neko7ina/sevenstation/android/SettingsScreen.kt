@@ -1,5 +1,6 @@
 package com.neko7ina.sevenstation.android
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -59,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.FileProvider
 import androidx.compose.ui.unit.dp
 
 private val THEME_OPTIONS = listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色")
@@ -530,7 +532,34 @@ private fun AboutPage(onBack: () -> Unit) {
                 RowDivider()
                 LinkRow("EasyTier", "组网") { open(EASYTIER_URL) }
             }
+
+            // A release build cannot read its own logcat, so the only way to see what went wrong
+            // on someone's phone is to have them hand the file back.
+            SectionLabel("诊断")
+            CardGroup {
+                LinkRow("导出日志", "最近的连接与隧道记录") { exportLogs(context) }
+            }
         }
+    }
+}
+
+private fun exportLogs(context: Context) {
+    runCatching {
+        val file = AppLog.file() ?: return@runCatching
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Seven Station 日志")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, "导出日志").apply {
+                // The chooser is what actually starts, and it drops the grant carried by the inner
+                // intent unless it is repeated here.
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            },
+        )
     }
 }
 

@@ -37,6 +37,7 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        AppLog.init(this)
         val store = PairStore(this)
 
         setContent {

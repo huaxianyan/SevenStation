@@ -105,16 +105,20 @@ object EasyTierTunnel {
 
             val code = EasyTierJNI.runNetworkInstance(configOf(config))
             if (code != 0) {
-                return EasyTierJNI.getLastError() ?: "启动失败（返回 $code）"
+                val reason = EasyTierJNI.getLastError() ?: "启动失败（返回 $code）"
+                AppLog.w("tunnel", "instance failed: $reason")
+                return reason
             }
 
             // An open port is not the same as a working tunnel: until the peer connection is up the
             // forward accepts and drops every connection, which the page sees as a reset. Wait for
             // Core to actually answer.
             if (!waitForCore()) {
+                AppLog.w("tunnel", "Core 不应答（${config.host}）")
                 return "隧道起来了，但一直连不到 Core（${config.host}）"
             }
 
+            AppLog.i("tunnel", "up, Core 应答 ${config.host}")
             running.set(true)
             null
         } catch (error: Throwable) {
@@ -144,6 +148,7 @@ object EasyTierTunnel {
     }
 
     fun stop() {
+        if (running.get()) AppLog.i("tunnel", "stopped")
         runCatching { EasyTierJNI.stopAllInstances() }
         running.set(false)
     }

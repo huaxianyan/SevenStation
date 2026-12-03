@@ -6,7 +6,6 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
-import android.util.Log
 import android.os.Handler
 import android.os.Looper
 import android.net.Uri
@@ -162,7 +161,7 @@ fun WebScreen(
     var watchdog by remember { mutableStateOf<Runnable?>(null) }
 
     fun onLoadFailed(message: String?) {
-        Log.i("SevenStation", "load failed: $message (tunnelTried=$tunnelTried usingTunnel=$usingTunnel)")
+        AppLog.i("page", "load failed: $message (tunnelTried=$tunnelTried usingTunnel=$usingTunnel)")
         loading = false
         val config = tunnelStore.value
 
@@ -173,13 +172,13 @@ fun WebScreen(
             tunnelStarting = true
             loading = true
             failure = null
-            Log.i("SevenStation", "starting tunnel")
+            AppLog.i("page", "starting tunnel")
             scope.launch {
                 val startError = withContext(Dispatchers.IO) {
                     EasyTierTunnel.start(config)
                 }
                 tunnelStarting = false
-                Log.i("SevenStation", "tunnel start result: ${startError ?: "ok"}")
+                AppLog.i("page", "tunnel start result: ${startError ?: "ok"}")
                 if (startError == null) {
                     usingTunnel = true
                     failure = null
@@ -235,7 +234,7 @@ fun WebScreen(
         clearWatchdog()
         val runnable = Runnable {
             if (!loading || tunnelStarting) return@Runnable
-            Log.i("SevenStation", "watchdog fired")
+            AppLog.i("page", "watchdog fired")
             // An address that never answers keeps the spinner up forever otherwise.
             webView?.stopLoading()
             onLoadFailed("局域网没有响应（12 秒）")
@@ -355,7 +354,7 @@ fun WebScreen(
                                 ) {
                                     // Only main-document failures are reported; a failing subresource does not affect the page.
                                     if (request?.isForMainFrame != true) return
-                                    Log.i("SevenStation", "page error: ${error?.description} ${error?.errorCode}")
+                                    AppLog.i("page", "page error: ${error?.description} ${error?.errorCode}")
                                     clearWatchdog()
                                     onLoadFailed(error?.description?.toString())
                                 }
