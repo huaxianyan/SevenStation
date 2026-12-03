@@ -1,7 +1,7 @@
 import java.util.Properties
 
 // Kept next to the version in Seven Station Core's csproj; the build scripts compare the two.
-val androidVersion = "0.5.26"
+val androidVersion = "0.5.27"
 
 plugins {
     id("com.android.application")
