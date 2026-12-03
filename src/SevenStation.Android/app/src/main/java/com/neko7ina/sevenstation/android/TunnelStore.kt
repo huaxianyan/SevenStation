@@ -14,6 +14,11 @@ data class TunnelConfig(
     val ipv4: String = "",
     val host: String = "",
     val relay: String = "",
+    /**
+     * Try a direct load even when the current Wi-Fi is not on the Core's subnet. Only worth turning
+     * on when a cross-subnet route or a mesh network (ZeroTier, EasyTier) already reaches home.
+     */
+    val crossSubnet: Boolean = false,
 ) {
     /** Only worth starting when the switch is on and the three required fields are filled in. */
     val usable: Boolean
@@ -31,6 +36,7 @@ class TunnelStore(context: Context) {
             ipv4 = prefs.getString(KEY_IPV4, null) ?: "",
             host = prefs.getString(KEY_HOST, null) ?: "",
             relay = prefs.getString(KEY_RELAY, null) ?: "",
+            crossSubnet = prefs.getBoolean(KEY_CROSS_SUBNET, false),
         )
         set(value) {
             prefs.edit()
@@ -40,6 +46,7 @@ class TunnelStore(context: Context) {
                 .putString(KEY_IPV4, value.ipv4)
                 .putString(KEY_HOST, value.host)
                 .putString(KEY_RELAY, value.relay)
+                .putBoolean(KEY_CROSS_SUBNET, value.crossSubnet)
                 .apply()
         }
 
@@ -51,5 +58,6 @@ class TunnelStore(context: Context) {
         const val KEY_IPV4 = "tunnel.ipv4"
         const val KEY_HOST = "tunnel.host"
         const val KEY_RELAY = "tunnel.relay"
+        const val KEY_CROSS_SUBNET = "tunnel.crossSubnet"
     }
 }

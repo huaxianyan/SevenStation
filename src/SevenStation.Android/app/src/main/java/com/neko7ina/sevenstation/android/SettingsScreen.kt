@@ -241,6 +241,25 @@ private fun RootPage(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { onOpen(Page.Tunnel) },
                 )
+                ListItem(
+                    headlineContent = { Text("跨网段直连") },
+                    supportingContent = {
+                        Text(
+                            if (tunnel.crossSubnet) {
+                                "不同网段也先试 5 秒直连"
+                            } else {
+                                "不是家里的 Wi-Fi 就直接走回家通道"
+                            },
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = tunnel.crossSubnet,
+                            onCheckedChange = { onTunnelChange(tunnel.copy(crossSubnet = it)) },
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
             }
 
             SectionLabel("其他")

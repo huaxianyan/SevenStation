@@ -160,6 +160,43 @@ fun WebScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var watchdog by remember { mutableStateOf<Runnable?>(null) }
 
+    // Set by the first decision: a same-subnet load may take the full 12 s, an away-from-home
+    // attempt gets a short leash so the tunnel is not delayed by a doomed wait.
+    var watchdogTimeout by remember { mutableStateOf(12_000) }
+
+    /**
+     * Brings up the easyTier tunnel and loads the page over loopback.
+     *
+     * [onError] runs when the tunnel itself refuses to start; the caller decides what to show,
+     * because the interesting message differs between "LAN unreachable" and "no network at all".
+     */
+    fun startTunnel(onError: () -> Unit) {
+        val config = tunnelStore.value
+        tunnelTried = true
+        tunnelStarting = true
+        loading = true
+        failure = null
+        AppLog.i("page", "starting tunnel")
+        scope.launch {
+            val startError = withContext(Dispatchers.IO) {
+                EasyTierTunnel.start(config)
+            }
+            tunnelStarting = false
+            AppLog.i("page", "tunnel start result: ${startError ?: "ok"}")
+            if (startError == null) {
+                usingTunnel = true
+                failure = null
+                webView?.loadUrl(
+                    EasyTierTunnel.localUrl + "/?token=" + Uri.encode(target.token),
+                )
+            } else {
+                loading = false
+                tunnelError = startError
+                onError()
+            }
+        }
+    }
+
     fun onLoadFailed(message: String?) {
         AppLog.i("page", "load failed: $message (tunnelTried=$tunnelTried usingTunnel=$usingTunnel)")
         loading = false
@@ -168,29 +205,7 @@ fun WebScreen(
         // One attempt at the tunnel only: if it fails too, the user needs to see why rather than
         // watch the screen fight itself.
         if (!tunnelTried && config.usable) {
-            tunnelTried = true
-            tunnelStarting = true
-            loading = true
-            failure = null
-            AppLog.i("page", "starting tunnel")
-            scope.launch {
-                val startError = withContext(Dispatchers.IO) {
-                    EasyTierTunnel.start(config)
-                }
-                tunnelStarting = false
-                AppLog.i("page", "tunnel start result: ${startError ?: "ok"}")
-                if (startError == null) {
-                    usingTunnel = true
-                    failure = null
-                    webView?.loadUrl(
-                        EasyTierTunnel.localUrl + "/?token=" + Uri.encode(target.token),
-                    )
-                } else {
-                    loading = false
-                    tunnelError = startError
-                    failure = message
-                }
-            }
+            startTunnel { failure = message }
             return
         }
 
@@ -230,17 +245,17 @@ fun WebScreen(
         watchdog = null
     }
 
-    fun watchLoad() {
+    fun watchLoad(timeoutMs: Int = watchdogTimeout) {
         clearWatchdog()
         val runnable = Runnable {
             if (!loading || tunnelStarting) return@Runnable
-            AppLog.i("page", "watchdog fired")
+            AppLog.i("page", "watchdog fired after ${timeoutMs}ms")
             // An address that never answers keeps the spinner up forever otherwise.
             webView?.stopLoading()
-            onLoadFailed("局域网没有响应（12 秒）")
+            onLoadFailed("当前网络没有响应（${timeoutMs / 1000} 秒）")
         }
         watchdog = runnable
-        mainHandler.postDelayed(runnable, 12_000)
+        mainHandler.postDelayed(runnable, timeoutMs.toLong())
     }
 
     DisposableEffect(Unit) {
@@ -378,11 +393,41 @@ fun WebScreen(
                                 }
                             }
 
-                            loadUrl(target.pageUrl)
                             webView = this
-                            // onPageStarted only fires once the network answers, and an unreachable LAN
-                            // address never gets that far; the clock has to start here instead.
-                            watchLoad()
+
+                            // Decide before touching the network: on cellular the LAN address is
+                            // almost never reachable, and waiting 12 s for it is pure delay. A mesh
+                            // network that already reaches home shows up as a known route and still
+                            // gets the direct path.
+                            val decision = decide(
+                                NetworkState.snapshot(context, target.host),
+                                tunnelStore.value.usable,
+                                tunnelStore.value.crossSubnet,
+                            )
+                            AppLog.i("page", "network: ${decision.note}")
+                            watchdogTimeout = decision.watchdogMs
+
+                            when (decision.route) {
+                                Route.DIRECT -> {
+                                    loadUrl(target.pageUrl)
+                                    // onPageStarted only fires once the network answers, and an
+                                    // unreachable address never gets that far; the clock has to
+                                    // start here instead.
+                                    watchLoad(decision.watchdogMs)
+                                }
+
+                                // Posted: this path flips Compose state (loading, failure), which
+                                // must not happen while the view is being created.
+                                Route.TUNNEL -> mainHandler.post {
+                                    startTunnel { failure = tunnelError ?: "回家通道没起来" }
+                                }
+
+                                Route.OFFLINE -> mainHandler.post {
+                                    loading = false
+                                    failure = "手机当前没有网络，检查一下 Wi-Fi 或移动数据"
+                                    settle()
+                                }
+                            }
                         }
                     },
                     update = { view -> if (webView !== view) webView = view },

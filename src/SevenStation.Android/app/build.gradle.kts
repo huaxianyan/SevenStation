@@ -109,4 +109,7 @@ dependencies {
     implementation("com.google.zxing:core:3.5.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    // The routing decision is plain Kotlin on purpose, so it can be checked without a device.
+    testImplementation("junit:junit:4.13.2")
 }
