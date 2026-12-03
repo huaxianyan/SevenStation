@@ -217,7 +217,6 @@ private fun RootPage(
             SectionLabel("外观")
             CardGroup {
                 ValueRow("主题", THEME_OPTIONS, appearance.theme) { onSheet(Sheet.Theme) }
-                RowDivider()
                 ListItem(
                     headlineContent = { Text("动态取色") },
                     supportingContent = {
@@ -234,7 +233,6 @@ private fun RootPage(
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
-                RowDivider()
                 ValueRow(
                     title = "配色",
                     options = PALETTE_OPTIONS.map { Triple(it.first, it.second, it.third) },
@@ -243,7 +241,6 @@ private fun RootPage(
                     enabled = !appearance.dynamicColor,
                     hint = if (appearance.dynamicColor) "由壁纸决定，关闭动态取色后可选" else null,
                 ) { onSheet(Sheet.Palette) }
-                RowDivider()
                 ValueRow("字体大小", FONT_OPTIONS, appearance.fontUi) { onOpen(Page.Font) }
             }
 
@@ -305,7 +302,6 @@ private fun RootPage(
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     modifier = Modifier.clickable { onOpen(Page.Status) },
                 )
-                RowDivider()
                 ValueRow("关于", emptyList<Pair<String, String>>(), "") { onOpen(Page.About) }
             }
         }
@@ -327,7 +323,6 @@ private fun FontPage(appearance: Appearance, onChange: (Appearance) -> Unit, onB
             SectionLabel("分区")
             CardGroup {
                 FONT_REGIONS.forEachIndexed { index, (id, name, hint) ->
-                    if (index > 0) RowDivider()
                     ListItem(
                         headlineContent = { Text(name) },
                         supportingContent = { Text(hint) },
@@ -498,14 +493,12 @@ private fun StatusPage(info: HeaderState, onBack: () -> Unit) {
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
-                RowDivider()
                 InfoRow("地址", info.address.ifEmpty { "—" })
             }
 
             SectionLabel("Seven Station Core")
             CardGroup {
                 InfoRow("版本", info.coreVersion.ifEmpty { "未知" })
-                RowDivider()
                 InfoRow("Agent", info.agent.ifEmpty { "未连接" })
             }
 
@@ -515,8 +508,7 @@ private fun StatusPage(info: HeaderState, onBack: () -> Unit) {
                     InfoRow("工作区", "还没有用过")
                 } else {
                     info.workspaces.forEachIndexed { index, dir ->
-                        if (index > 0) RowDivider()
-                        ListItem(
+                            ListItem(
                             headlineContent = {
                                 Text(dir, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
@@ -563,14 +555,12 @@ private fun AboutPage(onBack: () -> Unit) {
             SectionLabel("项目")
             CardGroup {
                 LinkRow("仓库", "huaxianyan/SevenStation") { open(REPO_URL) }
-                RowDivider()
                 InfoRow("许可证", "GPL-3.0")
             }
 
             SectionLabel("致谢")
             CardGroup {
                 LinkRow("Pi", "对话运行时") { open(PI_URL) }
-                RowDivider()
                 LinkRow("EasyTier", "组网") { open(EASYTIER_URL) }
             }
 
@@ -662,22 +652,15 @@ private fun SectionLabel(text: String) {
         text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 24.dp, top = 16.dp, bottom = 8.dp),
+        // 16dp matches ListItem's own content inset, so group titles line up with the rows below
+        // them now that the rows no longer sit inside a card.
+        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
     )
 }
 
 @Composable
 private fun CardGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        ),
-    ) {
-        Column { content() }
-    }
+    Column(modifier = modifier.fillMaxWidth()) { content() }
 }
 
 @Composable
