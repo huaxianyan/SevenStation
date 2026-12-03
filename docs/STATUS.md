@@ -1,5 +1,51 @@
 # 进度
 
+## STATUS-143：手机侧栏与设置页原生化（2026-12-03）
+
+这轮把手机上的侧栏从网页搬到 Compose，顺带把设置页的排版按用户已有的两个项目对齐。
+
+**侧栏原生化**。`SidebarDrawer.kt` 是新文件：312dp 宽、末端 16dp 圆角的抽屉，
+`surfaceContainerLow` 底色、会话项 24dp 圆角、选中 `secondaryContainer`。列表按
+今天/昨天/本周/更早分组，状态点用「转圈 / 绿点 / 灰点」，已完成那个绿是固定的
+`#4fa879`——语义色不进动态取色，用户要它一眼可辨。搜索在抽屉内展开输入框，本地过滤。
+
+**谁拥有会话**这一点没变：页面仍是主人，原生只做镜像。`HeaderState` 带上整份列表
+（`conversations` / `currentId` / `total`），打开、新建、删除、改名都回传给页面，
+所以确认弹窗、正在跑的那一轮、列表高亮的行为跟网页端完全一致，不会出现两份状态打架。
+页面侧 `.native-shell .sidebar { display: none }`，但元素留在树里——开合状态由它持有，
+`BackHandler` 也靠它。
+
+**踩到的坑**：`__SSList` 的 rename 把侧栏列表项直接交给了 `renameConversation`，而那个
+函数要的是打开会话的形状（`session.key` + `state`）。列表项只有 `id`，于是 `id` 是
+`undefined`，Core 回「缺少对话标识」。现在从列表项拼一个它要的形状。
+
+**空列表不是 bug**：用户报「左边看不到对话」时，装的 Core 还是 0.5.30，那份 `app.js`
+里 `__SSList` 是 0 处。侧栏数据要走 Core，装新版才有。
+
+**设置页排版改了三处**，对照 `E:\Dev\SevenTrip\...\TravelWalletApp.kt` 与
+`E:\Dev\ComebackGooglePinyinInput\modern-settings\...\SettingsComponents.kt`：
+
+- 去掉 `Card(surfaceContainer)` 包裹与项间分隔线。两个参照项目都是把 `ListItem` 直接
+  铺在背景上、靠分组标题和留白分区；卡片容器会让可点的设置项读成只读的信息块。
+- 分组标题缩进 24 → 16dp，与 `ListItem` 的内容边距对齐。
+- 每行统一 `heightIn(min = 72.dp)`。单行项 56dp、两行项 72dp 混在一组里会一节高、
+  一节矮。`ListItem` 在 material3 1.5.0 没有 `minHeight` 参数；原有的 `clickable`
+  必须挪到 `heightIn` 之后，否则点击区只覆盖 56dp。
+
+**深色下切会话的白闪查了三层**，前两层都不是元凶：
+
+1. `WebView` 没设过背景色，默认白；而且 `header.bg` 上报前兜底用的是浅色常量。
+2. `html` 没有背景，只有 `body` 有——WebView 的视口画布属于 `html`。
+3. **`.overlay` 的底色写死 `rgba(250, 250, 251, .72)`**，72% 不透明的白。打开未缓存的
+   会话会盖这层「正在打开对话…」，深色下就是一片白。改成 `--page` 的 72% 混色。
+
+代码块复制按钮与「回到最新」pill 是同样的写死白色，一并改掉。
+
+**顶栏**：三点菜单从 `Popup` + 自绘行换成 `DropdownMenu` / `DropdownMenuItem`，
+容器色改用 `--card` 加 6dp 投影（原来用 `--panel`，跟正文同色，深色下菜单项像飘在
+正文上）。菜单里的「新建对话」和「设置」都去掉了：加号在抽屉头部，设置进了抽屉底部，
+留两处就是重复入口。侧栏底部两项补上了齿轮图标，与「搜索会话」的文字对齐。
+
 ## STATUS-142：连接不再一律先等 12 秒（2026-12-03）
 
 用户提出的优化：蜂窝下肯定不在局域网，没必要先试再切隧道；只有连上 WiFi 才值得试直连。
