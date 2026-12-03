@@ -1,5 +1,35 @@
 # 进度
 
+## STATUS-142：连接不再一律先等 12 秒（2026-12-03）
+
+用户提出的优化：蜂窝下肯定不在局域网，没必要先试再切隧道；只有连上 WiFi 才值得试直连。
+细化时测出一个前提错位，顺着又发现两件事。
+
+**前提错位：有 VPN 时 `activeNetwork` 看不到真实地址。** 实测（FlClash 开着）：
+
+| 网络 | transport | 地址 |
+| --- | --- | --- |
+| 119 | `WIFI\|VPN` | `172.19.0.1/30`（tun0） |
+| 124 | `WIFI` | `192.168.7.167/24` |
+
+用户说「理论上能看到真实 WiFi 地址」对了一半：VPN 的 capabilities 确实保留了 `WIFI`，
+但 `LinkProperties` 给的是 tun0 的地址。所以改成遍历 `allNetworks`、剔掉 `TRANSPORT_VPN` 再取。
+
+**第二件事：蜂窝下不能无脑走隧道。** 用户指出有设备靠 ZeroTier/EasyTier 打通到家里，
+那种情况下 Core 是可达的。所以判决里「已知路由」优先于链路类型：任一接口与 Core 同 /24，
+或任一接口带一条非默认路由覆盖 Core，都算能直连（默认路由 `0.0.0.0/0` 排除，否则 FlClash 全局模式下每条都判通）。
+
+**最终判决**：没网络 → 报错；已知路由 → 直连 12 秒；蜂窝 → 隧道；跨网段 WiFi → 看设置里的新开关
+（默认关，开了给 5 秒）；没配隧道时一律短试直连，不给用户一个死界面。
+
+实现上拆成两块：`NetworkState` 负责采集（依赖 Android API），`RoutePlan` 只做判决（纯 Kotlin，
+不 import 任何 android 包），九条分支由 `RoutePlanTest` 跑 JVM 单测锁住。
+
+真机验证：家里 WiFi → `wifi 192.168.7.167 reach=same_subnet -> direct`；关掉 WiFi →
+`cellular - reach=unknown -> tunnel (cellular)`，隧道启动后页面正常加载。
+
+顺手修的：隧道分支的 `watchdogMs` 原本给了 0，隧道一起来页面就被判超时（日志里 `watchdog fired after 0ms`）。
+
 ## STATUS-141：出包搬到 GitHub Actions，只手动触发（2026-12-03）
 
 用户要求 release 都走 Actions 构建，但不允许一推就自动跑，避免滥用构建额度。
