@@ -44,7 +44,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,34 +98,18 @@ fun SidebarContent(
                 .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // The launcher icon carries its own near-black plate, which disappears against a dark
-            // drawer. Wrapping it in a dynamic-colour container keeps the mark visible in both themes
-            // and is what Material You does with app icons anyway.
-            val logo = rememberLauncherLogo()
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (logo != null) {
-                    Image(
-                        bitmap = logo,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(7.dp)),
-                    )
-                } else {
-                    Text(
-                        text = "π",
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-            }
+            // The mark alone, with no plate behind it. Its colour follows the drawer background's own
+            // brightness, so it stays legible in both themes - white on a dark drawer, black on a light
+            // one - instead of depending on whichever palette happens to be active.
+            val drawerBackground = MaterialTheme.colorScheme.surfaceContainerLow
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher_foreground),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(
+                    if (drawerBackground.luminance() > 0.5f) Color.Black else Color.White,
+                ),
+                modifier = Modifier.size(36.dp),
+            )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(

@@ -635,7 +635,12 @@ fun WebScreen(
                             pageCall("closeSidebar")
                             evaluate(listCallJs("rename", id))
                         },
-                        onSettings = { settingsOpen = true },
+                        onSettings = {
+                            // Settings take the whole screen; leaving the drawer open underneath it
+                            // put one on top of the other instead of replacing it.
+                            pageCall("closeSidebar")
+                            settingsOpen = true
+                        },
                     )
                 }
             }
