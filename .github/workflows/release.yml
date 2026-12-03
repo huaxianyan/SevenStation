@@ -176,6 +176,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: |
+          # An annotated tag needs a committer identity; the runner has none configured.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "v$VERSION" -m "Seven Station $VERSION"
           git push origin "v$VERSION"
           gh release create "v$VERSION" dist/*.exe dist/*.apk dist/*.sha256 \
