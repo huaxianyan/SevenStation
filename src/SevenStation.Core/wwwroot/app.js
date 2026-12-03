@@ -2809,7 +2809,15 @@ window.__SSList = (payload) => {
     }
     case 'rename': {
       const conversation = find(request.id);
-      if (conversation) renameConversation(conversation);
+      // renameConversation expects an open conversation (key + state), while a list item only
+      // carries id and title. Handing it the list item made session.key undefined and Core
+      // answered "缺少对话标识".
+      if (conversation) {
+        renameConversation({
+          key: conversation.id,
+          state: { sessionName: conversation.title || '' },
+        });
+      }
       break;
     }
     default: break;

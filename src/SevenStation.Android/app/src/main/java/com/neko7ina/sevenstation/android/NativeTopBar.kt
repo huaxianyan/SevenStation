@@ -55,6 +55,7 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
     val foreground = parseColor(state.fg, Color(0xFF1A1A1D))
     val muted = parseColor(state.muted, Color(0xFF6B6C72))
     val border = parseColor(state.border, Color(0xFFE9E9EE))
+    val card = parseColor(state.card, background)
 
     Column(modifier = Modifier.background(background)) {
         Row(
@@ -103,9 +104,12 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
                 DropdownMenu(
                     expanded = menu,
                     onDismissRequest = { menu = false },
-                    containerColor = background,
+                    // The panel colour equals the thread's own, so the menu needs the card colour
+                    // plus a shadow to read as a separate surface.
+                    containerColor = card,
                     shape = RoundedCornerShape(12.dp),
                     tonalElevation = 0.dp,
+                    shadowElevation = 6.dp,
                 ) {
                     if (state.usage.isNotEmpty()) {
                         DropdownMenuItem(
@@ -114,7 +118,6 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
-                                    Text("上下文", style = MaterialTheme.typography.labelMedium, color = muted)
                                     Text(state.usage, style = MaterialTheme.typography.labelMedium, color = muted)
                                 }
                             },
