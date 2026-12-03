@@ -760,6 +760,11 @@ button { cursor: pointer; }
    reads as two different logics for one screen. */
 .native-shell #settingsBtn { display: none; }
 
+/* Android draws the drawer itself, so the page stops painting its own. The page keeps owning the
+   open/closed state - the native drawer mirrors it and reports back - which is why the element
+   stays in the tree instead of being removed. */
+.native-shell .sidebar { display: none; }
+
 .topbar-toggle { margin: 0 2px 0 0; flex: 0 0 auto; }
 .window:not(.sidebar-collapsed) .topbar-toggle { display: none; }
 .window.sidebar-collapsed .topbar { padding-left: 10px; }

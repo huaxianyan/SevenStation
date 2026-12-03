@@ -30,6 +30,23 @@ data class HeaderState(
     val border: String = "",
     val card: String = "",
     val active: String = "",
+    /* Drawer contents; empty while the page has not sent any yet. */
+    val conversations: List<ConversationItem> = emptyList(),
+    val currentId: String = "",
+    val total: Int = 0,
+)
+
+/**
+ * One row of the drawer. The page owns the conversations, so these are a read-only mirror: every
+ * action goes back through [NativeBridge.listCall] instead of being applied here.
+ */
+data class ConversationItem(
+    val id: String,
+    val title: String,
+    val workspace: String,
+    val updatedAt: Long,
+    val working: Boolean,
+    val ready: Boolean,
 )
 
 /**
@@ -40,6 +57,7 @@ class NativeBridge(
     private val allowedHosts: Set<String>,
     private val onState: (HeaderState) -> Unit,
     private val onOpenSettings: () -> Unit,
+    private val onListCall: (String) -> Unit,
 ) {
     // Written from onPageStarted on the main thread, read from the JS bridge thread.
     @Volatile
@@ -72,6 +90,16 @@ class NativeBridge(
         onOpenSettings()
     }
 
+    /**
+     * A drawer action, forwarded to the page as JSON. The page owns the conversation list and all
+     * the dialogs around it, so the native drawer never mutates anything on its own.
+     */
+    @JavascriptInterface
+    fun listCall(payload: String) {
+        if (pageHost !in allowedHosts) return
+        onListCall(payload)
+    }
+
     private fun parse(payload: String): HeaderState? = runCatching {
         val json = JSONObject(payload)
         HeaderState(
@@ -96,6 +124,23 @@ class NativeBridge(
             border = json.optString("border"),
             card = json.optString("card"),
             active = json.optString("active"),
+            currentId = json.optString("currentId"),
+            total = json.optInt("total"),
+            conversations = json.optJSONArray("conversations")?.let { array ->
+                (0 until array.length()).mapNotNull { index ->
+                    val item = array.optJSONObject(index) ?: return@mapNotNull null
+                    val id = item.optString("id")
+                    if (id.isEmpty()) return@mapNotNull null
+                    ConversationItem(
+                        id = id,
+                        title = item.optString("title").ifEmpty { "新对话" },
+                        workspace = item.optString("cwd"),
+                        updatedAt = item.optLong("at"),
+                        working = item.optBoolean("working"),
+                        ready = item.optBoolean("ready"),
+                    )
+                }
+            } ?: emptyList(),
         )
     }.getOrNull()
 }

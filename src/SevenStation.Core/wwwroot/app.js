@@ -2744,6 +2744,17 @@ function syncNativeHeader() {
       version: app.centerVersion || '',
       agent: agentLabel(),
       workspaces: (app.recentWorkspaces || []).slice(0, 8).map(windowsPath),
+      /* The native drawer mirrors these; every action still goes back through __SSList. */
+      conversations: app.sessions.slice(0, 100).map((conversation) => ({
+        id: conversation.id,
+        title: conversation.title || '',
+        cwd: conversation.cwd || '',
+        at: conversation.updatedAt || 0,
+        working: Boolean(conversation.working),
+        ready: conversation.status === 'ready',
+      })),
+      currentId: app.currentKey || '',
+      total: app.sessions.length,
       bg: token('--panel'),
       fg: token('--text'),
       muted: token('--text-mute'),
@@ -2770,6 +2781,37 @@ window.__SSRun = (action) => {
     case 'closeSidebar':
       if (!el.windowEl.classList.contains('sidebar-collapsed')) setSidebar(false);
       break;
+    default: break;
+  }
+};
+
+// Native drawer actions. The drawer only mirrors the list the page sent, so every action comes
+// back here and the page stays the single owner of conversations and their dialogs.
+window.__SSList = (payload) => {
+  let request;
+  try {
+    request = JSON.parse(payload);
+  } catch {
+    return;
+  }
+  const find = (id) => app.sessions.find((conversation) => conversation.id === id) || null;
+  switch (request.op) {
+    case 'open': {
+      const conversation = find(request.id);
+      if (conversation) openSession(conversation);
+      break;
+    }
+    case 'new': newSession(); break;
+    case 'delete': {
+      const conversation = find(request.id);
+      if (conversation) confirmDelete(conversation);
+      break;
+    }
+    case 'rename': {
+      const conversation = find(request.id);
+      if (conversation) renameConversation(conversation);
+      break;
+    }
     default: break;
   }
 };

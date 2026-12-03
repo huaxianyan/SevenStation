@@ -21,16 +21,22 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +56,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
@@ -275,6 +286,14 @@ fun WebScreen(
 
     // The window itself is painted with the page colour: with edge-to-edge the status bar strip
     // shows whatever is behind it, and a Material surface there would not match the thread.
+    // The drawer and the top bar both drive the page through these two.
+    val pageCall: (String) -> Unit = { action ->
+        webView?.evaluateJavascript("window.__SSRun('$action')", null)
+    }
+    val evaluate: (String) -> Unit = { script ->
+        webView?.evaluateJavascript(script, null)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -287,9 +306,7 @@ fun WebScreen(
         ) {
             NativeTopBar(
                 state = header,
-                onAction = { action ->
-                    webView?.evaluateJavascript("window.__SSRun('" + action + "')", null)
-                },
+                onAction = { action -> pageCall(action) },
             )
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -322,6 +339,15 @@ fun WebScreen(
                                             null,
                                         )
                                         settingsOpen = true
+                                    }
+                                },
+                                onListCall = { payload ->
+                                    Handler(Looper.getMainLooper()).post {
+                                        webView?.evaluateJavascript(
+                                            "window.__SSList && window.__SSList(" +
+                                                org.json.JSONObject.quote(payload) + ")",
+                                            null,
+                                        )
                                     }
                                 },
                             )
@@ -543,7 +569,66 @@ fun WebScreen(
                 )
             }
         }
+
+        // Android draws the drawer, but the page still owns whether it is open: the native side
+        // mirrors that flag and reports every action back, so there is one source of truth.
+        AnimatedVisibility(
+            visible = header.sidebar,
+            enter = fadeIn(tween(160)),
+            exit = fadeOut(tween(160)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.32f))
+                    .clickable { pageCall("closeSidebar") },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = header.sidebar,
+            enter = slideInHorizontally(tween(280)) { -it },
+            exit = slideOutHorizontally(tween(280)) { -it },
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .width(312.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
+            ) {
+                Box(modifier = Modifier.statusBarsPadding()) {
+                    SidebarContent(
+                        state = header,
+                        onOpen = { id ->
+                            pageCall("closeSidebar")
+                            evaluate(listCallJs("open", id))
+                        },
+                        onNew = {
+                            pageCall("closeSidebar")
+                            evaluate(listCallJs("new"))
+                        },
+                        onDelete = { id ->
+                            pageCall("closeSidebar")
+                            evaluate(listCallJs("delete", id))
+                        },
+                        onSettings = { settingsOpen = true },
+                    )
+                }
+            }
+        }
     }
+}
+
+/**
+ * Drawer actions travel through the page, which owns conversations and the dialogs around them.
+ */
+internal fun listCallJs(op: String, id: String? = null): String {
+    val payload = org.json.JSONObject().apply {
+        put("op", op)
+        if (id != null) put("id", id)
+    }
+    return "window.__SSList && window.__SSList(" + org.json.JSONObject.quote(payload.toString()) + ")"
 }
 
 /** Walks theme wrappers up to the hosting activity. */
