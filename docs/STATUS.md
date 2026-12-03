@@ -26,8 +26,13 @@ ubuntu runner 上必然 `Permission denied`；`versionCode` 手改容易漏，�
 产物：`SevenStationCore-Setup-0.5.26.exe` 44 MB、`SevenStation-Setup-0.5.26.exe` 3.9 MB、
 `SevenStation-Android-0.5.26.apk` 33.9 MB（签名指纹校验通过）。
 
-**0.5.25 已经发布过**（2026-12-02），所以当前工作版本是 0.5.26，标签与 Release 都还没建。
-发的时候把 `publish` 勾上重跑即可，不用改代码。
+**已发布**：`v0.5.26` 于 2026-12-03T09:02Z 上线（run 47070901699，verify / desktop / android / publish 四个 job 全绿），
+是当前 Latest。正文 = 发布说明 + 构建信息表，快照在 `build/release/v0.5.26.md`。
+
+发布路上又撞一个：**`git tag -a` 在 runner 上报 `empty ident name`**——没有配置 committer 身份，annotated tag 建不了。
+现在 publish 步骤里先 `git config user.name/user.email` 成 `github-actions[bot]` 再打标签。
+
+**0.5.25 是前一版**（2026-12-02）：它已发布，不要再改它的说明，新内容一律开新版本号。
 
 ## STATUS-140：Android 0.5.25 出包（2026-12-03）
 
