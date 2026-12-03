@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 else -> isSystemInDarkTheme()
             }
 
-            SevenStationTheme(darkTheme = darkTheme) {
+            SevenStationTheme(darkTheme = darkTheme, dynamicColor = appearanceStore.value.dynamicColor) {
                 var screen by remember {
                     mutableStateOf<Screen>(
                         store.target?.let { Screen.Web(it) } ?: Screen.Pair,

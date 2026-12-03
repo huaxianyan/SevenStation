@@ -51,6 +51,11 @@ const appearance = {
   palette: 'paper',
   bubble: 'tint',
   fonts: { body: 'm', work: 'm', ui: 'm' },
+  /* Only the phone can compute this: Android derives it from the wallpaper, so the shell sends
+   * the resulting colours along with the rest of the appearance state. Everywhere else stays
+   * false and the stylesheet's own blue applies. */
+  dynamicColor: false,
+  colors: null,
 };
 
 /**
@@ -62,12 +67,25 @@ function adoptAppearance(raw) {
   if (THEMES.some((entry) => entry.id === raw.theme)) appearance.theme = raw.theme;
   if (PALETTES.some((entry) => entry.id === raw.palette)) appearance.palette = raw.palette;
   if (BUBBLE_TONES.some((entry) => entry.id === raw.bubble)) appearance.bubble = raw.bubble;
+  if (typeof raw.dynamicColor === 'boolean') appearance.dynamicColor = raw.dynamicColor;
+  appearance.colors = sanitizeColors(raw.colors);
   const fonts = raw.fonts || {};
   for (const region of FONT_REGIONS) {
     if (FONT_STEPS.some((step) => step.id === fonts[region.id])) {
       appearance.fonts[region.id] = fonts[region.id];
     }
   }
+}
+
+/** Only accept plain CSS colours; anything else would be injected into a style property. */
+function sanitizeColors(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const out = {};
+  for (const name of ['accent', 'onAccent', 'accentSoft', 'focus', 'upd']) {
+    const value = raw[name];
+    if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)) out[name] = value;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function saveAppearance() {
@@ -123,6 +141,22 @@ function applyAppearance() {
   root.dataset.theme = resolvedTheme();
   root.dataset.palette = appearance.palette;
   root.dataset.bubble = appearance.bubble;
+  root.dataset.dynamic = appearance.dynamicColor ? 'on' : 'off';
+
+  // Dynamic colour comes from the wallpaper, so the shell has to supply it; the stylesheet's blue
+  // is the fallback and applies whenever the shell does not send one.
+  const overrides = appearance.dynamicColor && appearance.colors ? appearance.colors : null;
+  const mappings = [
+    ['--accent', overrides && overrides.accent],
+    ['--on-accent', overrides && overrides.onAccent],
+    ['--accent-soft', overrides && overrides.accentSoft],
+    ['--focus', overrides && overrides.focus],
+    ['--upd', overrides && overrides.upd],
+  ];
+  for (const [name, value] of mappings) {
+    if (value) root.style.setProperty(name, value);
+    else root.style.removeProperty(name);
+  }
 
   // Every font size in CSS is calc(base * var(--fs-region)); changing these three variables moves the whole set.
   for (const region of FONT_REGIONS) {
@@ -134,6 +168,8 @@ function setAppearance(patch) {
   if (patch.theme) appearance.theme = patch.theme;
   if (patch.palette) appearance.palette = patch.palette;
   if (patch.bubble) appearance.bubble = patch.bubble;
+  if (typeof patch.dynamicColor === 'boolean') appearance.dynamicColor = patch.dynamicColor;
+  if ('colors' in patch) appearance.colors = sanitizeColors(patch.colors);
   if (patch.fonts) {
     for (const region of FONT_REGIONS) {
       if (FONT_STEPS.some((step) => step.id === patch.fonts[region.id])) {

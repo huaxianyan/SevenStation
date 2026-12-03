@@ -2,6 +2,8 @@ package com.neko7ina.sevenstation.android
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
 import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -324,7 +326,7 @@ fun WebScreen(
                                 },
                             )
                             // Settings are native on the phone; the page adopts this before it renders.
-                            bridge.appearanceProvider = { appearanceStore.value.toJson() }
+                            bridge.appearanceProvider = { appearanceStore.json() }
                             addJavascriptInterface(bridge, "SSNative")
 
                             // The page opens a file picker for attachments; without a chrome client that
@@ -519,7 +521,7 @@ fun WebScreen(
                 "dark" -> true
                 else -> isSystemInDarkTheme()
             }
-            SevenStationTheme(darkTheme = settingsDark) {
+            SevenStationTheme(darkTheme = settingsDark, dynamicColor = appearance.dynamicColor) {
                 SettingsScreen(
                     appearance = appearance,
                     tunnel = tunnel,
@@ -527,7 +529,7 @@ fun WebScreen(
                     onChange = { updated ->
                         appearance = updated
                         appearanceStore.value = updated
-                        val literal = JSONObject.quote(updated.toJson())
+                        val literal = JSONObject.quote(appearanceJson(context, updated))
                         webView?.evaluateJavascript(
                             "window.__SSApplyAppearance && window.__SSApplyAppearance($literal)",
                             null,
@@ -565,3 +567,19 @@ private const val CLOSE_DRAWER_JS =
     "(function(){var w=document.getElementById('app');if(!w)return false;" +
         "var open=!w.classList.contains('sidebar-collapsed');" +
         "if(open&&window.__SSRun)window.__SSRun('closeSidebar');return open;})()"
+
+/**
+ * Appearance state as the page expects it. Dynamic colour values come from the wallpaper, so they
+ * have to be resolved here rather than in the page; with dynamic colour off the page keeps its own
+ * stylesheet blue and nothing is sent.
+ */
+internal fun appearanceJson(context: Context, appearance: Appearance): String {
+    val dark = when (appearance.theme) {
+        "light" -> false
+        "dark" -> true
+        else -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+    val colors = if (appearance.dynamicColor) accentColors(context, dark, true) else null
+    return appearance.toJson(colors)
+}

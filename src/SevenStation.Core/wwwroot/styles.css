@@ -20,15 +20,15 @@
   --fs-work: 1;
   --fs-ui: 1;
 
-  --accent: #1a1a1d;
-  --accent-soft: #ececef;
+  --accent: #2563c9;
+  --accent-soft: color-mix(in oklab, var(--accent) 12%, var(--card));
   --on-accent: #ffffff;
-  --focus: #c9c5f6;
+  --focus: #a8c4e8;
   --link: #2f54c9;
   --green: #189a4a;
   --danger: #cf3b3b;
   /* Upgrade accent: only on the "update available" line, never on buttons or nav selection. */
-  --upd: #7357e8;
+  --upd: #2563c9;
   --upd-soft: color-mix(in oklab, var(--upd) 10%, var(--card));
   --upd-line: color-mix(in oklab, var(--upd) 26%, var(--border));
 
@@ -77,8 +77,8 @@
   --text-mute: #8b8f97;
   --text-faint: #6f747c;
 
-  --accent: #ecedf0;
-  --accent-soft: #2a2d33;
+  --accent: #7fb0f0;
+  --accent-soft: color-mix(in oklab, var(--accent) 16%, var(--card));
   /* On dark the accent is light, so anything on it must be dark ink (the switch knob relies on this). */
   --on-accent: #14161a;
   /* Send button on dark: dark fill plus a bright ring. The ring is what identifies it, not a light surface. */
@@ -89,7 +89,7 @@
   --bubble-user-inner: rgba(0, 0, 0, .26);
   --bubble-user-inner-line: rgba(255, 255, 255, .08);
 
-  --upd: #a78bfa;
+  --upd: #7fb0f0;
   --upd-soft: color-mix(in oklab, var(--upd) 14%, var(--card));
   --upd-line: color-mix(in oklab, var(--upd) 30%, var(--border));
 }
@@ -103,7 +103,7 @@
   --bubble-user: #1d3b32;
   --bubble-user-line: rgba(0, 0, 0, .35);
   --on-accent: #14161a;
-  --focus: #6a63c8;
+  --focus: #4a7fc4;
   --link: #7ea6ff;
   --green: #4ec27a;
   --danger: #e87272;
@@ -121,8 +121,6 @@
   --text-dim: #423b33;
   --text-soft: #5b544b;
   --text-mute: #8d8377;
-  --accent: #a05b22;
-  --accent-soft: #f0e6d7;
 }
 :root[data-palette="sand"][data-theme="dark"] {
   --page: #14100d;
@@ -136,8 +134,6 @@
   --text-dim: #d5cabd;
   --text-soft: #b3a89b;
   --text-mute: #8e8478;
-  --accent: #d08a4a;
-  --accent-soft: #33281e;
 }
 
 :root[data-palette="mist"] {
@@ -152,8 +148,6 @@
   --text-dim: #27303c;
   --text-soft: #4d5865;
   --text-mute: #7d8794;
-  --accent: #2f6fb5;
-  --accent-soft: #e2ecf8;
 }
 :root[data-palette="mist"][data-theme="dark"] {
   --page: #10151c;
@@ -167,7 +161,6 @@
   --text-dim: #c8d2de;
   --text-soft: #a3aebb;
   --text-mute: #7f8b99;
-  --accent: #6aa3e8;
   --accent-soft: #202a36;
 }
 
@@ -183,7 +176,6 @@
   --text-dim: #253127;
   --text-soft: #4b5850;
   --text-mute: #7c8a80;
-  --accent: #2b7a52;
   --accent-soft: #e0efe6;
 }
 :root[data-palette="pine"][data-theme="dark"] {
@@ -198,7 +190,6 @@
   --text-dim: #c6d6ca;
   --text-soft: #a2b3a7;
   --text-mute: #7d8d82;
-  --accent: #58b183;
   --accent-soft: #1c2a22;
 }
 
@@ -571,7 +562,7 @@ button { cursor: pointer; }
   outline: none;
 }
 
-.filterbar input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 197, 246, .35); }
+.filterbar input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 45%, transparent); }
 
 .session-list {
   flex: 1;
@@ -1465,7 +1456,7 @@ button { cursor: pointer; }
   color: var(--text);
   background: var(--card);
 }
-.row-edit input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 197, 246, .35); }
+.row-edit input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 45%, transparent); }
 
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .card-head h3 { margin: 0; }
@@ -2226,7 +2217,7 @@ body.dragging .composer-box {
   box-shadow:
     0 1px 2px rgba(16, 18, 24, .05),
     0 8px 20px -10px rgba(16, 18, 24, .22),
-    0 0 0 3px rgba(201, 197, 246, .35);
+    0 0 0 3px color-mix(in oklab, var(--focus) 45%, transparent);
 }
 
 :root[data-theme="dark"] .composer-box:focus-within {
@@ -2703,7 +2694,7 @@ body.dragging .composer-box {
   font-size: calc(11.5px * var(--fs-ui));
   line-height: 1.7;
 }
-.modal .restore-command-input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 197, 246, .35); }
+.modal .restore-command-input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 45%, transparent); }
 .restore-command-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .restore-hint { font-size: calc(11.5px * var(--fs-ui)); color: var(--text-faint); }
 .restore-hint.is-bad { color: var(--danger); }
@@ -2862,7 +2853,7 @@ body.dragging .composer-box {
   font-size: calc(13px * var(--fs-ui));
 }
 
-.modal input[type="text"]:focus { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(201, 197, 246, .35); }
+.modal input[type="text"]:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in oklab, var(--focus) 45%, transparent); }
 
 .modal textarea {
   width: 100%;

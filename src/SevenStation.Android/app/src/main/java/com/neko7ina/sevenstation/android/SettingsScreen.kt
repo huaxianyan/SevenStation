@@ -54,6 +54,7 @@ import java.net.URL
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -131,6 +132,7 @@ fun SettingsScreen(
                 tunnel = tunnel,
                 info = info,
                 onTunnelChange = onTunnelChange,
+                onChange = onChange,
                 onOpen = { page = it },
                 onSheet = { sheet = it },
                 onClose = onClose,
@@ -186,6 +188,7 @@ private fun RootPage(
     tunnel: TunnelConfig,
     info: HeaderState,
     onTunnelChange: (TunnelConfig) -> Unit,
+    onChange: (Appearance) -> Unit,
     onOpen: (Page) -> Unit,
     onSheet: (Sheet) -> Unit,
     onClose: () -> Unit,
@@ -215,11 +218,30 @@ private fun RootPage(
             CardGroup {
                 ValueRow("主题", THEME_OPTIONS, appearance.theme) { onSheet(Sheet.Theme) }
                 RowDivider()
+                ListItem(
+                    headlineContent = { Text("动态取色") },
+                    supportingContent = {
+                        Text(
+                            if (appearance.dynamicColor) "跟随壁纸配色"
+                            else "关闭时用固定蓝",
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = appearance.dynamicColor,
+                            onCheckedChange = { onChange(appearance.copy(dynamicColor = it)) },
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+                RowDivider()
                 ValueRow(
                     title = "配色",
                     options = PALETTE_OPTIONS.map { Triple(it.first, it.second, it.third) },
                     current = appearance.palette,
                     dot = true,
+                    enabled = !appearance.dynamicColor,
+                    hint = if (appearance.dynamicColor) "由壁纸决定，关闭动态取色后可选" else null,
                 ) { onSheet(Sheet.Palette) }
                 RowDivider()
                 ValueRow("字体大小", FONT_OPTIONS, appearance.fontUi) { onOpen(Page.Font) }
@@ -698,12 +720,19 @@ private fun ValueRow(
     options: List<Triple<String, String, String?>>,
     current: String,
     dot: Boolean = false,
+    enabled: Boolean = true,
+    hint: String? = null,
     onClick: () -> Unit,
 ) {
     val picked = options.firstOrNull { it.first == current }
     val dotColor = picked?.third
     ListItem(
         headlineContent = { Text(title) },
+        supportingContent = if (hint != null) {
+            { Text(hint) }
+        } else {
+            null
+        },
         leadingContent = if (dot && dotColor != null) {
             {
                 Box(
@@ -731,7 +760,9 @@ private fun ValueRow(
             }
         },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .alpha(if (enabled) 1f else 0.38f)
+            .clickable(enabled = enabled, onClick = onClick),
     )
 }
 
