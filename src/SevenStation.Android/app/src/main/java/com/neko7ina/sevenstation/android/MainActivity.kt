@@ -1,6 +1,7 @@
 package com.neko7ina.sevenstation.android
 
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -37,11 +39,26 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
 
+        // Left at its default, the system paints its own translucent scrim behind the navigation
+        // bar whenever it considers the window light - a pale strip under a dark launch screen.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
+
         AppLog.init(this)
         val store = PairStore(this)
 
         setContent {
-            SevenStationTheme {
+            // The boot and pairing screens follow the app's own theme setting, the same way the
+            // settings screen does; the system theme only decides when it is set to "system".
+            val appearanceStore = remember { AppearanceStore(this) }
+            val darkTheme = when (appearanceStore.value.theme) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
+            }
+
+            SevenStationTheme(darkTheme = darkTheme) {
                 var screen by remember {
                     mutableStateOf<Screen>(
                         store.target?.let { Screen.Web(it) } ?: Screen.Pair,

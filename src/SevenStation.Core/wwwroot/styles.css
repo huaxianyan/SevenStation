@@ -765,6 +765,10 @@ button { cursor: pointer; }
 /* The native bar owns the drawer toggle, so the web sidebar drops its own collapse row. */
 .native-shell .sidebar-head { display: none; }
 
+/* Settings lives in the native top bar menu on a phone; reaching it through the drawer as well
+   reads as two different logics for one screen. */
+.native-shell #settingsBtn { display: none; }
+
 .topbar-toggle { margin: 0 2px 0 0; flex: 0 0 auto; }
 .window:not(.sidebar-collapsed) .topbar-toggle { display: none; }
 .window.sidebar-collapsed .topbar { padding-left: 10px; }

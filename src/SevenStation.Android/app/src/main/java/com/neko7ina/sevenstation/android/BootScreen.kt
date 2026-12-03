@@ -20,8 +20,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 
 /**
  * What the app shows while it is still getting somewhere: reaching Core on the LAN, falling back
@@ -65,11 +67,15 @@ fun BootScreen(modifier: Modifier = Modifier) {
 @Composable
 private fun rememberLauncherLogo(): ImageBitmap? {
     val context = LocalContext.current
-    return remember {
+    val density = LocalDensity.current
+    return remember(density) {
         runCatching {
             val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
                 ?: return@runCatching null
-            val size = 288
+            // 120dp on screen needs 120 * density pixels. Rendering at twice that keeps it sharp
+            // whatever the scale; the previous fixed 288 was larger than the logo's box on paper
+            // but smaller than the on-screen size on any 3x phone, so it was upscaled and soft.
+            val size = (with(density) { 120.dp.toPx() } * 2).roundToInt().coerceAtLeast(288)
             val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             drawable.setBounds(0, 0, size, size)
             drawable.draw(Canvas(bitmap))

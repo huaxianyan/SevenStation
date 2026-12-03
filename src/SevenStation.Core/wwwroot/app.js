@@ -2763,6 +2763,7 @@ window.__SSRun = (action) => {
     case 'export': el.exportBtn.click(); break;
     case 'compact': el.compactBtn.click(); break;
     case 'newSession': newSession(); break;
+    case 'settings': el.settingsBtn.click(); break;
     case 'sidebar':
       setSidebar(el.windowEl.classList.contains('sidebar-collapsed'));
       break;
@@ -4461,17 +4462,21 @@ function startSession(cwd) {
   }
 }
 
-function setSidebar(open) {
+function applySidebar(open) {
   closeModelPanel();
   el.windowEl.classList.toggle('sidebar-collapsed', !open);
   el.sidebarToggle.hidden = open;
+  // The native back button closes the drawer before it leaves the app, so the shell needs to
+  // know whether the drawer is open.
+  syncNativeHeader();
+}
+
+function setSidebar(open) {
+  applySidebar(open);
   try {
     localStorage.setItem('sevenstation.sidebar', open ? '1' : '0');
   } catch {
   }
-  // The native back button closes the drawer before it leaves the app, so the shell needs to
-  // know whether the drawer is open.
-  syncNativeHeader();
 }
 
 // Phone: the sidebar is a drawer covering the thread, so it has to close on its own.
@@ -4489,13 +4494,16 @@ el.sidebarToggle.addEventListener('click', () => setSidebar(true));
 
 const shell = window.__TAURI__ && window.__TAURI__.core ? window.__TAURI__.core : null;
 
+// The drawer covers the thread on a phone, so it starts closed there whatever the desktop last
+// chose. Going through applySidebar keeps that decision out of localStorage - otherwise opening
+// the page once on a phone would also collapse the sidebar on the desktop.
 let sidebarOpen = true;
 try {
-  sidebarOpen = localStorage.getItem('sevenstation.sidebar') !== '0';
+  sidebarOpen = isNarrow() ? false : localStorage.getItem('sevenstation.sidebar') !== '0';
 } catch {
-  sidebarOpen = true;
+  sidebarOpen = !isNarrow();
 }
-setSidebar(sidebarOpen);
+applySidebar(sidebarOpen);
 
 el.filterToggle.addEventListener('click', () => {
   el.filterbar.hidden = !el.filterbar.hidden;

@@ -91,7 +91,7 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
                     color = muted,
                 )
             }
-            IconButton(onClick = { menu = true }) {
+            IconButton(onClick = { menu = !menu }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "更多", tint = foreground)
             }
         }
@@ -135,6 +135,8 @@ fun NativeTopBar(state: HeaderState, onAction: (String) -> Unit) {
                     if (state.terminal) MenuItem("终端", foreground) { pick("terminal") }
                     if (state.export) MenuItem("导出为 Markdown", foreground) { pick("export") }
                     MenuItem("新建对话", foreground) { pick("newSession") }
+                    HorizontalDivider(color = border)
+                    MenuItem("设置", foreground) { pick("settings") }
                 }
             }
         }
