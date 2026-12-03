@@ -42,7 +42,7 @@ jobs:
         run: >-
           python scripts/verify_release_notes.py
           --link-pattern '/blob/[^/\s]+/'
-          "docs/release-notes/v${{ inputs.version }}.md"
+          "docs/release-notes/v${{ inputs.version }}.release.md"
 
       - name: 标签还没被占用
         run: |

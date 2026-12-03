@@ -54,9 +54,9 @@ def main() -> int:
         print("dist 里缺产物：" + "、".join(missing), file=sys.stderr)
         return 1
 
-    notes = Path(f"docs/release-notes/v{version}.md")
+    notes = Path(f"docs/release-notes/v{version}.release.md")
     if not notes.exists():
-        print(f"缺少发布说明 {notes}", file=sys.stderr)
+        print(f"缺少页面正文 {notes}", file=sys.stderr)
         return 1
 
     print(notes.read_text(encoding="utf-8").rstrip())

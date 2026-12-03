@@ -54,6 +54,9 @@ def main() -> int:
 
     if not (ROOT / "docs/release-notes" / f"v{want}.md").exists():
         problems.append(f"缺少发布说明 docs/release-notes/v{want}.md")
+    # 页面正文单独一份：它要过 40 行与文体门禁，完整文档可以写多长都行。
+    if not (ROOT / "docs/release-notes" / f"v{want}.release.md").exists():
+        problems.append(f"缺少页面正文 docs/release-notes/v{want}.release.md")
 
     if problems:
         print("版本号不一致：", file=sys.stderr)
