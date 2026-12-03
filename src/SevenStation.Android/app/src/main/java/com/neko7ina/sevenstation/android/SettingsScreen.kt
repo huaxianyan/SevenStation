@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -218,6 +219,7 @@ private fun RootPage(
             CardGroup {
                 ValueRow("主题", THEME_OPTIONS, appearance.theme) { onSheet(Sheet.Theme) }
                 ListItem(
+                    modifier = Modifier.heightIn(min = 72.dp),
                     headlineContent = { Text("动态取色") },
                     supportingContent = {
                         Text(
@@ -258,9 +260,10 @@ private fun RootPage(
                         )
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable { onOpen(Page.Tunnel) },
+                    modifier = Modifier.heightIn(min = 72.dp).clickable { onOpen(Page.Tunnel) },
                 )
                 ListItem(
+                    modifier = Modifier.heightIn(min = 72.dp),
                     headlineContent = { Text("跨网段直连") },
                     supportingContent = {
                         Text(
@@ -300,7 +303,7 @@ private fun RootPage(
                         }
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    modifier = Modifier.clickable { onOpen(Page.Status) },
+                    modifier = Modifier.heightIn(min = 72.dp).clickable { onOpen(Page.Status) },
                 )
                 ValueRow("关于", emptyList<Pair<String, String>>(), "") { onOpen(Page.About) }
             }
@@ -337,7 +340,7 @@ private fun FontPage(appearance: Appearance, onChange: (Appearance) -> Unit, onB
                             }
                         },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.clickable { sheetRegion = id },
+                        modifier = Modifier.heightIn(min = 72.dp).clickable { sheetRegion = id },
                     )
                 }
             }
@@ -379,6 +382,7 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
         ) {
             CardGroup(Modifier.padding(top = 8.dp)) {
                 ListItem(
+                    modifier = Modifier.heightIn(min = 72.dp),
                     headlineContent = { Text("启用") },
                     supportingContent = { Text("局域网连不上时才启动 EasyTier，不接管系统流量") },
                     trailingContent = {
@@ -483,6 +487,7 @@ private fun StatusPage(info: HeaderState, onBack: () -> Unit) {
             SectionLabel("连接")
             CardGroup {
                 ListItem(
+                    modifier = Modifier.heightIn(min = 72.dp),
                     headlineContent = { Text("状态") },
                     trailingContent = {
                         Text(
@@ -509,6 +514,7 @@ private fun StatusPage(info: HeaderState, onBack: () -> Unit) {
                 } else {
                     info.workspaces.forEachIndexed { index, dir ->
                             ListItem(
+                                modifier = Modifier.heightIn(min = 72.dp),
                             headlineContent = {
                                 Text(dir, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             },
@@ -627,7 +633,7 @@ private fun PickerSheet(
                 },
                 trailingContent = { RadioButton(selected = selected == id, onClick = null) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { onPick(id) },
+                modifier = Modifier.heightIn(min = 72.dp).clickable { onPick(id) },
             )
         }
     }
@@ -752,6 +758,7 @@ private fun ValueRow(
 @Composable
 private fun InfoRow(title: String, value: String) {
     ListItem(
+        modifier = Modifier.heightIn(min = 72.dp),
         headlineContent = { Text(title) },
         trailingContent = {
             Text(
@@ -772,7 +779,7 @@ private fun LinkRow(title: String, supporting: String, onClick: () -> Unit) {
         headlineContent = { Text(title) },
         supportingContent = { Text(supporting) },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.heightIn(min = 72.dp).clickable(onClick = onClick),
     )
 }
 
