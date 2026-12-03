@@ -7285,10 +7285,29 @@ function dispatch(message) {
       renderSessionList();
       break;
 
-    case 'conversation_list':
+    case 'conversation_list': {
+      const previous = app.sessions;
       app.sessions = message.items || [];
       if (Array.isArray(message.workspaces)) {
         app.recentWorkspaces = message.workspaces;
+      }
+      // Another device may have deleted the conversation this one is showing. Only act when it was
+      // in the list before: a conversation that was just created is not in the previous one either.
+      const openKey = app.currentKey;
+      if (
+        openKey &&
+        previous.some((item) => item.id === openKey) &&
+        !app.sessions.some((item) => item.id === openKey)
+      ) {
+        app.currentKey = null;
+        app.byKey.delete(openKey);
+        rememberConversation(null);
+        app.attachments = [];
+        renderAttachments();
+        showWorkspace(false);
+        renderSessionList();
+        toast('这个对话已在另一台设备上删除', 'warning');
+        break;
       }
       syncStreamingFromList(app.sessions);
       renderSessionList();
@@ -7299,6 +7318,7 @@ function dispatch(message) {
         el.sessionList.scrollTop = 0;
       }
       break;
+    }
 
     case 'conversation_saved':
       send({ type: 'list_conversations' });

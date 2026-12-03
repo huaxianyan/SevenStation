@@ -181,7 +181,7 @@ public sealed class CenterHub
 
                 case "delete_conversation":
                     await DeleteConversationAsync(Require(message["id"]?.GetValue<string>(), "对话标识"));
-                    SendConversationList(sender);
+                    BroadcastConversations();
                     break;
 
                 case "refresh_state":
@@ -1830,7 +1830,7 @@ public sealed class CenterHub
         RememberWorkspace(conversation.Cwd);
         Log.Write($"新对话 {conversation.Id} cwd={cwd}");
         SendState(conversation.Id, sender);
-        SendConversationList(sender);
+        BroadcastConversations();
     }
 
     private void RenameConversation(string id, JsonObject message, CenterConnection sender)
@@ -1845,7 +1845,7 @@ public sealed class CenterHub
         _store.Rename(id, title);
         var updated = RequireConversation(id);
         Broadcast(Settings(updated));
-        SendConversationList(sender);
+        BroadcastConversations();
     }
 
     private async Task DeleteConversationAsync(string id)
