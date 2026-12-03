@@ -65,7 +65,7 @@ fun BootScreen(modifier: Modifier = Modifier) {
 
 /** The launcher icon is an adaptive icon, which is a Drawable rather than a Painter. */
 @Composable
-private fun rememberLauncherLogo(): ImageBitmap? {
+internal fun rememberLauncherLogo(): ImageBitmap? {
     val context = LocalContext.current
     val density = LocalDensity.current
     return remember(density) {
