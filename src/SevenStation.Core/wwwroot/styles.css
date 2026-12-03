@@ -1348,7 +1348,7 @@ button { cursor: pointer; }
   padding: 3px 8px;
   border: 1px solid var(--border-strong);
   border-radius: 6px;
-  background: rgba(255, 255, 255, .92);
+  background: color-mix(in oklab, var(--card) 92%, transparent);
   color: var(--text-soft);
   font-size: calc(11.5px * var(--fs-body));
   opacity: 0;
@@ -1974,7 +1974,7 @@ body.dragging .composer-box {
   padding: 7px 14px;
   border: 1px solid var(--border-strong);
   border-radius: 999px;
-  background: rgba(255, 255, 255, .95);
+  background: color-mix(in oklab, var(--card) 95%, transparent);
   box-shadow: 0 8px 20px rgba(16, 16, 20, .12);
   font-size: calc(12.5px * var(--fs-ui));
   color: var(--text-soft);
@@ -2516,7 +2516,7 @@ body.dragging .composer-box {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(250, 250, 251, .72);
+  background: color-mix(in oklab, var(--page) 72%, transparent);
   backdrop-filter: blur(1px);
   z-index: 20;
 }
