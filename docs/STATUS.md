@@ -1,5 +1,29 @@
 # 进度
 
+## STATUS-139：蜂窝下走隧道能进页面（2026-12-03）
+
+把手机切到蜂窝数据（Core 在局域网里不可达）打开 App，验证「局域网优先、失败走隧道」这条链。
+中间卡了很久，根因只有一个：
+
+**`run_network_instance` 返回成功 ≠ 隧道能转发。** 端口那一刻已经在 listen，但到 Core 的 peer 连接
+还没建起来，于是 EasyTier 接受连接后**立刻关闭**。页面看到的是 `ERR_CONNECTION_RESET`（有的路径是
+`ERR_EMPTY_RESPONSE`），看起来像 WebView 或 FlClash 的问题，实际是时序。
+
+排查时踩的坑，下次直接照着走：
+
+- `nc` / `HttpURLConnection` 测出「端口通」**不能证明就绪**——`testTunnel` 自带 10 次 × 1 秒重试，
+  我手动测的时候隧道早已建好，所以每次都是 200，把方向带偏了两小时。
+- `onPageStarted` 要等网络层有响应才回调，**局域网地址不可达时它根本不触发**。看门狗必须挂在
+  `loadUrl` 之后，挂在 `onPageStarted` 里等于没挂（这是 STATUS-139 顺手修掉的另一个 bug：蜂窝下
+  一直转圈不停）。
+- 为排除 WebView 与 EasyTier 不兼容，加过一层 Kotlin 的 TCP 转发（`LocalForwarder`）——不需要，
+  已删。EasyTier 的 port_forward 连并发和 keep-alive 都正常。
+
+现在 `EasyTierTunnel.start` 在返回前会**轮询 `127.0.0.1:8790/api/ping`**（404 也算通，旧 Core 没这个路由），
+拿到响应才算就绪。端口仍绑 loopback，不暴露到局域网。
+
+验证：蜂窝（5G）下冷启动，页面完整加载、侧栏「已连接」、能进对话。
+
 ## STATUS-138：`.so` 按 16 KB 页对齐重编（2026-12-03）
 
 现象：装上 App 后系统弹「16 KB」相关的兼容性警告。

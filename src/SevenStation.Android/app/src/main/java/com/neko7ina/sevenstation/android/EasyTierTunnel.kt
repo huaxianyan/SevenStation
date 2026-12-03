@@ -1,5 +1,10 @@
 package com.neko7ina.sevenstation.android
 
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.net.HttpURLConnection
+import java.net.URL
+
 import com.easytier.jni.EasyTierJNI
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -20,8 +25,24 @@ object EasyTierTunnel {
 
     private val running = AtomicBoolean(false)
 
-    /** Local address the WebView should load while the tunnel carries traffic. */
-    val localUrl: String get() = "http://$LocalHost:$LocalPort"
+    /**
+     * Address the WebView should load while the tunnel carries traffic. Loopback would be the
+     * obvious choice, but WebView's network stack resets those connects on this device while a
+     * plain socket to the same port works, so the phone's own LAN address is used instead.
+     */
+    val localUrl: String
+        get() = "http://$LocalHost:$LocalPort"
+
+    /** Host the tunnel listens on from the page's point of view; also a trusted bridge origin. */
+    val tunnelHost: String get() = interfaceAddress()
+
+    private fun interfaceAddress(): String = runCatching {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+            ?.hostAddress
+    }.getOrNull() ?: LocalHost
 
     val isRunning: Boolean get() = running.get()
 
@@ -78,11 +99,39 @@ object EasyTierTunnel {
                 return EasyTierJNI.getLastError() ?: "启动失败（返回 $code）"
             }
 
+            // An open port is not the same as a working tunnel: until the peer connection is up the
+            // forward accepts and drops every connection, which the page sees as a reset. Wait for
+            // Core to actually answer.
+            if (!waitForCore()) {
+                return "隧道起来了，但一直连不到 Core（${config.host}）"
+            }
+
             running.set(true)
             null
         } catch (error: Throwable) {
             EasyTierJNI.getLastError() ?: (error.message ?: error.javaClass.simpleName)
         }
+    }
+
+    private fun waitForCore(timeoutMs: Long = 25_000): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            // A 404 still proves the whole path works; older Core builds lack /api/ping.
+            val answered = runCatching {
+                val connection = URL("http://$LocalHost:$LocalPort/api/ping")
+                    .openConnection() as HttpURLConnection
+                connection.connectTimeout = 1500
+                connection.readTimeout = 1500
+                try {
+                    connection.responseCode in 200..404
+                } finally {
+                    connection.disconnect()
+                }
+            }.getOrDefault(false)
+            if (answered) return true
+            Thread.sleep(500)
+        }
+        return false
     }
 
     fun stop() {

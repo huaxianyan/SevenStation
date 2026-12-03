@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
+import android.util.Log
 import android.os.Handler
 import android.os.Looper
 import android.net.Uri
@@ -146,8 +147,96 @@ fun WebScreen(
         }
     }
 
+    // The LAN is the normal path, the tunnel the fallback. WebView's own timeout runs into minutes
+    // and a VPN in front of it can hold the socket open indefinitely, so the clock has to be ours.
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var watchdog by remember { mutableStateOf<Runnable?>(null) }
+
+    fun onLoadFailed(message: String?) {
+        Log.i("SevenStation", "load failed: $message (tunnelTried=$tunnelTried usingTunnel=$usingTunnel)")
+        loading = false
+        val config = tunnelStore.value
+
+        // One attempt at the tunnel only: if it fails too, the user needs to see why rather than
+        // watch the screen fight itself.
+        if (!tunnelTried && config.usable) {
+            tunnelTried = true
+            tunnelStarting = true
+            loading = true
+            failure = null
+            Log.i("SevenStation", "starting tunnel")
+            scope.launch {
+                val startError = withContext(Dispatchers.IO) {
+                    EasyTierTunnel.start(config)
+                }
+                tunnelStarting = false
+                Log.i("SevenStation", "tunnel start result: ${startError ?: "ok"}")
+                if (startError == null) {
+                    usingTunnel = true
+                    failure = null
+                    webView?.loadUrl(
+                        EasyTierTunnel.localUrl + "/?token=" + Uri.encode(target.token),
+                    )
+                } else {
+                    loading = false
+                    tunnelError = startError
+                    failure = message
+                }
+            }
+            return
+        }
+
+        // Restarting is throttled: a dead peer would otherwise turn every retry into another start.
+        if (usingTunnel && config.usable) {
+            val now = System.currentTimeMillis()
+            if (now - lastTunnelRestart > 30_000) {
+                lastTunnelRestart = now
+                tunnelStarting = true
+                loading = true
+                failure = null
+                scope.launch {
+                    val startError = withContext(Dispatchers.IO) {
+                        EasyTierTunnel.stop()
+                        EasyTierTunnel.start(config)
+                    }
+                    tunnelStarting = false
+                    if (startError == null) {
+                        failure = null
+                        webView?.reload()
+                    } else {
+                        loading = false
+                        tunnelError = startError
+                        failure = message
+                    }
+                }
+                return
+            }
+        }
+
+        failure = message
+    }
+
+    fun clearWatchdog() {
+        watchdog?.let { mainHandler.removeCallbacks(it) }
+        watchdog = null
+    }
+
+    fun watchLoad() {
+        clearWatchdog()
+        val runnable = Runnable {
+            if (!loading || tunnelStarting) return@Runnable
+            Log.i("SevenStation", "watchdog fired")
+            // An address that never answers keeps the spinner up forever otherwise.
+            webView?.stopLoading()
+            onLoadFailed("局域网没有响应（12 秒）")
+        }
+        watchdog = runnable
+        mainHandler.postDelayed(runnable, 12_000)
+    }
+
     DisposableEffect(Unit) {
         onDispose {
+            clearWatchdog()
             webView?.let { view ->
                 (view.parent as? ViewGroup)?.removeView(view)
                 view.destroy()
@@ -196,7 +285,7 @@ fun WebScreen(
                             // The page hides its own top bar once this object exists and reports header facts through it.
                             val bridge = NativeBridge(
                                 // Loopback is legitimate too: the tunnel mode loads the page from it.
-                                allowedHosts = setOf(target.host, EasyTierTunnel.LocalHost),
+                                allowedHosts = setOf(target.host, EasyTierTunnel.LocalHost, EasyTierTunnel.tunnelHost),
                                 onState = { state -> Handler(Looper.getMainLooper()).post { header = state } },
                                 onOpenSettings = {
                                     Handler(Looper.getMainLooper()).post {
@@ -240,9 +329,11 @@ fun WebScreen(
                                     bridge.notePageUrl(url)
                                     loading = true
                                     failure = null
+                                    watchLoad()
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
+                                    clearWatchdog()
                                     loading = false
                                 }
 
@@ -253,68 +344,9 @@ fun WebScreen(
                                 ) {
                                     // Only main-document failures are reported; a failing subresource does not affect the page.
                                     if (request?.isForMainFrame != true) return
-
-                                    loading = false
-                                    val message = error?.description?.toString()
-                                    val config = tunnelStore.value
-
-                                    // One attempt at the tunnel only: if it fails too, the user needs
-                                    // to see why rather than watch the screen fight itself.
-                                    if (!tunnelTried && config.usable) {
-                                        tunnelTried = true
-                                        tunnelStarting = true
-                                        loading = true
-                                        failure = null
-                                        scope.launch {
-                                            val startError = withContext(Dispatchers.IO) {
-                                                EasyTierTunnel.start(config)
-                                            }
-                                            tunnelStarting = false
-                                            if (startError == null) {
-                                                usingTunnel = true
-                                                failure = null
-                                                view?.loadUrl(
-                                                    EasyTierTunnel.localUrl + "/?token=" +
-                                                        Uri.encode(target.token),
-                                                )
-                                            } else {
-                                                loading = false
-                                                tunnelError = startError
-                                                failure = message
-                                            }
-                                        }
-                                        return
-                                    }
-
-                                    // Restarting is throttled: a dead peer would otherwise turn every
-                                    // retry into another start attempt.
-                                    if (usingTunnel && config.usable) {
-                                        val now = System.currentTimeMillis()
-                                        if (now - lastTunnelRestart > 30_000) {
-                                            lastTunnelRestart = now
-                                            tunnelStarting = true
-                                            loading = true
-                                            failure = null
-                                            scope.launch {
-                                                val startError = withContext(Dispatchers.IO) {
-                                                    EasyTierTunnel.stop()
-                                                    EasyTierTunnel.start(config)
-                                                }
-                                                tunnelStarting = false
-                                                if (startError == null) {
-                                                    failure = null
-                                                    view?.reload()
-                                                } else {
-                                                    loading = false
-                                                    tunnelError = startError
-                                                    failure = message
-                                                }
-                                            }
-                                            return
-                                        }
-                                    }
-
-                                    failure = message
+                                    Log.i("SevenStation", "page error: ${error?.description} ${error?.errorCode}")
+                                    clearWatchdog()
+                                    onLoadFailed(error?.description?.toString())
                                 }
 
                                 override fun shouldOverrideUrlLoading(
@@ -338,6 +370,9 @@ fun WebScreen(
 
                             loadUrl(target.pageUrl)
                             webView = this
+                            // onPageStarted only fires once the network answers, and an unreachable LAN
+                            // address never gets that far; the clock has to start here instead.
+                            watchLoad()
                         }
                     },
                     update = { view -> if (webView !== view) webView = view },
