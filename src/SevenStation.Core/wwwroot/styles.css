@@ -2508,6 +2508,28 @@ body.dragging .composer-box {
   color: var(--text-mute);
 }
 
+/* Errors and retries stay in the thread. A toast disappears in seconds, so anyone who wants to
+   report what went wrong would have to reproduce it first. */
+.notice-card {
+  margin: 10px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklab, var(--danger) 32%, var(--border));
+  background: color-mix(in oklab, var(--danger) 8%, var(--card));
+  color: var(--text);
+  font-size: calc(13px * var(--fs-body));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.notice-card.warning {
+  border-color: color-mix(in oklab, var(--text-mute) 32%, var(--border));
+  background: color-mix(in oklab, var(--text-mute) 8%, var(--card));
+}
+
+.notice-text { white-space: pre-wrap; }
+
 /* ---- Overlays, hints, dialogs ---- */
 
 .overlay {

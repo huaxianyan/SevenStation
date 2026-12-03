@@ -1120,6 +1120,36 @@ function turnsOf(session) {
   return turns;
 }
 
+/**
+ * Provider and command errors stay in the thread instead of only flashing a toast: by the time
+ * anyone wants to report what happened, the toast is gone and the error has to be reproduced.
+ */
+function noticeNode(item) {
+  const wrap = document.createElement('div');
+  wrap.className = 'notice-card' + (item.level === 'warning' ? ' warning' : '');
+  wrap.dataset.item = item.id;
+
+  const text = document.createElement('div');
+  text.className = 'notice-text';
+  text.textContent = item.text;
+  wrap.appendChild(text);
+
+  return wrap;
+}
+
+function pushNotice(session, text, level) {
+  if (!session || !text) return null;
+  const item = {
+    id: 'n' + session.seq++,
+    kind: 'notice',
+    level: level || 'error',
+    text,
+    ts: Date.now(),
+  };
+  session.items.push(item);
+  return item;
+}
+
 function userNode(item) {
   const wrapper = document.createElement('div');
   wrapper.className = 'msg user';
@@ -1158,7 +1188,12 @@ function turnNode(turn, session, isLast) {
   const node = document.createElement('div');
   node.className = 'turn';
 
+  const notices = [];
   for (const item of turn.items) {
+    if (item.kind === 'notice') {
+      notices.push(item);
+      continue;
+    }
     if (item.kind !== 'user') continue;
     node.appendChild(userNode(item));
   }
@@ -1206,6 +1241,11 @@ function turnNode(turn, session, isLast) {
 
   if (assistant.childElementCount) {
     node.appendChild(assistant);
+  }
+
+  // Notices come last: they describe what happened to the turn above them.
+  for (const item of notices) {
+    node.appendChild(noticeNode(item));
   }
 
   return node;
@@ -7513,11 +7553,17 @@ function dispatch(message) {
       toast(message.text || '', message.kind || '');
       break;
 
-    case 'error':
+    case 'error': {
       setOverlay(null);
       markEchoesFailed(message.key);
-      toast(message.message || '这条操作没成功，可以再试一次', 'error');
+      const text = message.message || '这条操作没成功，可以再试一次';
+      toast(text, 'error');
+      // Command failures leave a card too; a toast that vanishes in seconds is useless when
+      // someone later wants to know what the error actually said.
+      const item = pushNotice(app.byKey.get(message.key), text, 'error');
+      if (item && message.key === app.currentKey) patchItem(item);
       break;
+    }
 
     default:
       break;
@@ -7860,12 +7906,16 @@ function onEvent(key, event) {
     // The provider stream can end with an error - rate limits, overload, bad credentials. Pi reports it
     // as this event and previously nothing here handled it: the turn just stopped and the client kept
     // showing a spinner with no explanation of why no answer arrived.
-    case 'error':
+    case 'error': {
       // Only report it. A rate limit or overload is usually retried right after this event, so
       // clearing the streaming flag here would stop the sidebar spinner while Pi keeps working.
       // `agent_settled` is the one that decides the turn is over.
-      toast(providerErrorText(event), 'error');
+      const text = providerErrorText(event);
+      toast(text, 'error');
+      const item = pushNotice(session, text, 'error');
+      if (item && key === app.currentKey) patchItem(item);
       break;
+    }
 
     // Rate limits and overloads are retried automatically; saying so keeps people from resending
     // the same prompt by hand while they wait.
@@ -7873,7 +7923,10 @@ function onEvent(key, event) {
       const attempt = Number(event.attempt) || 1;
       const max = Number(event.maxAttempts) || 0;
       const why = event.errorMessage ? '：' + event.errorMessage : '';
-      toast('模型没有响应，正在重试' + (max ? '（' + attempt + '/' + max + '）' : '') + why, 'warning');
+      const text = '模型没有响应，正在重试' + (max ? '（' + attempt + '/' + max + '）' : '') + why;
+      toast(text, 'warning');
+      const item = pushNotice(session, text, 'warning');
+      if (item && key === app.currentKey) patchItem(item);
       break;
     }
 
