@@ -65,6 +65,8 @@ import kotlinx.coroutines.withContext
 fun WebScreen(
     target: WebTarget,
     onReset: () -> Unit,
+    /** First load finished, successfully or not: the native boot screen can step aside. */
+    onSettled: () -> Unit = {},
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -90,6 +92,13 @@ fun WebScreen(
     // gone) rather than the LAN being out of reach, so it has to be restarted instead of retried.
     var usingTunnel by remember { mutableStateOf(false) }
     var lastTunnelRestart by remember { mutableStateOf(0L) }
+    var settled by remember { mutableStateOf(false) }
+    fun settle() {
+        if (!settled) {
+            settled = true
+            onSettled()
+        }
+    }
 
     val asksLocalNetwork = Build.VERSION.SDK_INT >= 37
     val lacksLocalNetwork = asksLocalNetwork &&
@@ -214,6 +223,7 @@ fun WebScreen(
         }
 
         failure = message
+        settle()
     }
 
     fun clearWatchdog() {
@@ -335,6 +345,7 @@ fun WebScreen(
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     clearWatchdog()
                                     loading = false
+                                    settle()
                                 }
 
                                 override fun onReceivedError(
