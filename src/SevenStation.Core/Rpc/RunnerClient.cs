@@ -49,8 +49,9 @@ internal sealed class RunnerClient
         _lastKick = now;
 
         // The task may not exist at all: only Control used to create it, so an install that never
-        // opened Control left Core with no way to start the proxy. Core registers it itself now.
-        RunnerTask.Ensure();
+        // opened Control left Core with no way to start the proxy. Register it in the background —
+        // creating it shells out to schtasks, which must not hold up a request or the start-up path.
+        _ = Task.Run(RunnerTask.Ensure);
 
         try
         {

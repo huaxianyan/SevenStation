@@ -228,15 +228,18 @@ if (!runningAsService)
 }
 
 // An upgrade removes the logon task (the MSI deletes it while uninstalling the old version), and
-// nothing else recreates it unless someone opens Control. Register it at startup so the task is
-// back before the first connection attempt, not after.
-SevenStation.Core.Rpc.RunnerTask.Ensure();
+// nothing else recreates it unless someone opens Control. This runs from the background task below:
+// `schtasks` can take a long time to answer when spawned from a service, and doing it synchronously
+// here made the service miss the SCM's 30 second start deadline.
 
 // The proxy lives in the user session and is gone after an upgrade; start it without waiting for
 // someone to open Control. Delay first so the session has settled, and skip it when already there.
 _ = Task.Run(async () =>
 {
     await Task.Delay(TimeSpan.FromSeconds(8));
+
+    SevenStation.Core.Rpc.RunnerTask.Ensure();
+
     if (!SevenStation.Core.Rpc.RunnerClient.IsConnected)
     {
         SevenStation.Core.Rpc.RunnerClient.KickTask();

@@ -147,9 +147,23 @@ internal static class RunnerTask
                 return (-1, "起不来 schtasks");
             }
 
-            var text = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
-            process.WaitForExit(15_000);
-            return (process.HasExited ? process.ExitCode : -1, text);
+            // Wait first, read after: reading a pipe that never closes blocks forever, and from a
+            // service schtasks did stop answering at least once.
+            if (!process.WaitForExit(8_000))
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                    // Already gone; nothing to do.
+                }
+
+                return (-1, "schtasks 没在 8 秒内返回");
+            }
+
+            return (process.ExitCode, process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd());
         }
         catch (Exception error)
         {
