@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -597,7 +598,11 @@ fun WebScreen(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp),
             ) {
-                Box(modifier = Modifier.statusBarsPadding()) {
+                Box(
+                    modifier = Modifier
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                ) {
                     SidebarContent(
                         state = header,
                         onOpen = { id ->
