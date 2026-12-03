@@ -42,7 +42,11 @@
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <!-- Uninstall removes the execution proxy logon task as well: a leftover task only points
-         at an exe that no longer exists. The task name must match the one Control creates. -->
+         at an exe that no longer exists. The task name must match the one Control creates.
+
+         Skipped while upgrading (UPGRADINGPRODUCTCODE is set then): a major upgrade uninstalls
+         the old product first, which used to delete the task and leave the new version without
+         any proxy until someone happened to open Control. -->
     <CustomAction Id="SetRemoveRunnerTask" Property="RemoveRunnerTaskCmd"
                   Value="&quot;[System64Folder]schtasks.exe&quot; /delete /tn &quot;SevenStation Core Runner&quot; /f" />
     <CustomAction Id="RemoveRunnerTaskCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
@@ -51,8 +55,8 @@
     <InstallExecuteSequence>
       <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
       <Custom Action="KillRunningOnInstallCmd" Before="InstallFiles" Condition="1" />
-      <Custom Action="SetRemoveRunnerTask" Before="RemoveRunnerTaskCmd" Condition='REMOVE~="ALL"' />
-      <Custom Action="RemoveRunnerTaskCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+      <Custom Action="SetRemoveRunnerTask" Before="RemoveRunnerTaskCmd" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="RemoveRunnerTaskCmd" Before="RemoveFiles" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
       <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />
       <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
     </InstallExecuteSequence>

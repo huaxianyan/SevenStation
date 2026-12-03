@@ -22,8 +22,8 @@ internal sealed class RunnerClient
     private static readonly object Gate = new();
     private static RunnerClient? _shared;
 
-    /// <summary>Must match Control's task name; Core only triggers it, Control creates it.</summary>
-    private const string TaskName = "SevenStation Core Runner";
+    /// <summary>Must match the task RunnerTask creates and Control may also create.</summary>
+    private const string TaskName = RunnerTask.Name;
 
     private static DateTime _lastKick = DateTime.MinValue;
 
@@ -47,6 +47,10 @@ internal sealed class RunnerClient
         }
 
         _lastKick = now;
+
+        // The task may not exist at all: only Control used to create it, so an install that never
+        // opened Control left Core with no way to start the proxy. Core registers it itself now.
+        RunnerTask.Ensure();
 
         try
         {
