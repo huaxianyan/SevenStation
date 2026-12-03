@@ -1,5 +1,21 @@
 # 进度
 
+## STATUS-138：`.so` 按 16 KB 页对齐重编（2026-12-03）
+
+现象：装上 App 后系统弹「16 KB」相关的兼容性警告。
+
+原因：NDK r27 默认按 4 KB 链接，两个 EasyTier 库的 `LOAD` 段对齐都是 `0x1000`。Android 15 起有设备用
+16 KB 页，这类 `.so` 在上面装不上（或跑不起来）。官方 EasyTier 的 `build.sh` 也没带这个参数，所以照抄会踩到。
+
+改法：`RUSTFLAGS` 加 `-C link-arg=-Wl,-z,max-page-size=16384`，两个库重编（各 6~8 分钟），
+`llvm-readelf -l` 的末列从 `0x1000` 变成 `0x4000`。构建脚本末尾加了校验，不对就报错。
+
+顺带确认：APK 里五个 `.so`（含 androidx 与 ML Kit 那两个）现在全是 `0x4000`，
+`zipalign -c -P 16` 报 `Verification successful`。
+
+注意 APK 内 `.so` 的**文件偏移**对齐与加载段对齐是两件事：前者由 AGP / zipalign 管，一直是对的；
+警告来自后者。
+
 ## STATUS-137：EasyTier JNI 打通，隧道接进加载链路（2026-12-02）
 
 STATUS-135 验证了 no-tun + port_forward 的思路（本机探针），这一段把它搬进 App：

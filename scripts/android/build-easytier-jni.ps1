@@ -98,7 +98,9 @@ $env:BINDGEN_EXTRA_CLANG_ARGS = "--target=aarch64-linux-android26 --sysroot=$sys
 $env:BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = $env:BINDGEN_EXTRA_CLANG_ARGS
 # Windows path on purpose: the linker is a native binary and cannot read MSYS paths.
 $targetRelease = (Join-Path $work "target\aarch64-linux-android\release") -replace '\\', '/'
-$env:RUSTFLAGS = "-L native=$targetRelease"
+# Android 15 runs on 16 KB page size devices; load segments aligned to 4 KB fail to load there
+# and the store warns at install time. NDK r28 aligns to 16 KB by default, r27 has to be told.
+$env:RUSTFLAGS = "-L native=$targetRelease -C link-arg=-Wl,-z,max-page-size=16384"
 
 Push-Location $work
 try {
@@ -128,6 +130,15 @@ $readelf = Join-Path $ndkBin "llvm-readelf.exe"
 $needed = & $readelf -d (Join-Path $jniLibs "libeasytier_android_jni.so") | Select-String "NEEDED"
 if (-not ($needed -match "libeasytier_ffi\.so")) {
     throw "libeasytier_android_jni.so does not depend on libeasytier_ffi.so; the facade will fail to load"
+}
+
+# Both libraries have to be 16 KB aligned, not just the facade.
+foreach ($name in @("libeasytier_ffi.so", "libeasytier_android_jni.so")) {
+    $loads = & $readelf -l (Join-Path $jniLibs $name) | Select-String "^\s+LOAD"
+    $unaligned = $loads | Where-Object { $_ -notmatch "0x4000" }
+    if ($unaligned) {
+        throw "$name has load segments aligned below 16 KB; Android 15 will refuse it"
+    }
 }
 
 Get-ChildItem $jniLibs | Select-Object Name, Length | Format-Table -AutoSize

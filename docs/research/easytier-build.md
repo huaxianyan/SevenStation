@@ -32,6 +32,11 @@ pwsh -File E:\Dev\SevenStation\scripts\android\build-easytier-jni.ps1
 
 ## 踩过的坑
 
+- **16 KB page size 对齐（Android 15+）**：NDK r27 默认按 4 KB 链接，编出来的 `.so` 加载段是 `0x1000`，
+  在 16 KB 页的设备上装不了、跑不起来，装包时也会报兼容性警告。必须在 `RUSTFLAGS` 里加
+  `-C link-arg=-Wl,-z,max-page-size=16384`（NDK r28 才默认 16 KB）。
+  两个库都要，编完用 `llvm-readelf -l <so> | grep LOAD` 看末列是不是 `0x4000`。
+  APK 里 `.so` 的**文件偏移**对齐是另一回事，由 `zipalign -c -P 16` 验（AGP 已处理好）。
 - **NDK 走腾讯镜像**：Google 的 `dl.google.com` 在本机下不动，`https://mirrors.cloud.tencent.com/AndroidSDK/android-ndk-r27c-windows.zip` 可以。
 - **`prost-wkt-types` 的 build.rs 要 `protoc`**：缺了报 protoc not found，`scoop install protobuf` 解决。
 - **bindgen 要 `libclang.dll`，而 NDK 的 clang 是静态编译、不自带 dll**：`python -m pip install libclang`，
