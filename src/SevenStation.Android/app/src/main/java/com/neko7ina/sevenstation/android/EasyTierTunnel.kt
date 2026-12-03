@@ -51,7 +51,16 @@ object EasyTierTunnel {
      * without starting anything.
      */
     fun configOf(config: TunnelConfig): String {
-        val selfAddress = if (config.ipv4.isBlank()) "" else "ipv4 = \"${config.ipv4.trim()}\"\n"
+        // A bare address is what easyTier itself accepts (the server config writes ipv4 = "10.77.7.1"),
+        // so the user only ever types the address; the prefix of the network Core lives on is added
+        // here because a /32 would describe this one host only.
+        val selfAddress = if (config.ipv4.isBlank()) {
+            ""
+        } else {
+            val address = config.ipv4.trim()
+            val withPrefix = if (address.contains('/')) address else "$address/24"
+            "ipv4 = \"$withPrefix\"\n"
+        }
         val peers = if (config.relay.isBlank()) {
             ""
         } else {

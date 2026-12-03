@@ -367,7 +367,7 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                     TunnelField(
                         "本机虚拟 IP",
                         tunnel.ipv4,
-                        placeholder = "10.77.7.88/24",
+                        placeholder = "10.77.7.88",
                     ) {
                         onChange(tunnel.copy(ipv4 = it))
                     }

@@ -19,6 +19,9 @@
 - 为排除 WebView 与 EasyTier 不兼容，加过一层 Kotlin 的 TCP 转发（`LocalForwarder`）——不需要，
   已删。EasyTier 的 port_forward 连并发和 keep-alive 都正常。
 
+本机虚拟 IP 只让用户填地址：easyTier 的解析器在没有 `/` 时按 `/32` 处理，纯 IP 合法（服务端配置就是
+`ipv4 = "10.77.7.1"`）；`/32` 只描述这一台主机，所以 `configOf` 会补成 `/24`。补前缀是程序的事。
+
 现在 `EasyTierTunnel.start` 在返回前会**轮询 `127.0.0.1:8790/api/ping`**（404 也算通，旧 Core 没这个路由），
 拿到响应才算就绪。端口仍绑 loopback，不暴露到局域网。
 
