@@ -7720,6 +7720,18 @@ function liveItem(session) {
   return session.items.find((item) => item.id === session.liveId) || null;
 }
 
+function providerErrorText(event) {
+  const raw = event && event.error;
+  let detail = '';
+  if (typeof raw === 'string') {
+    detail = raw;
+  } else if (raw && typeof raw === 'object') {
+    detail = raw.message || raw.error || raw.type || '';
+  }
+  if (!detail && event && event.reason) detail = String(event.reason);
+  return detail ? '模型出错了：' + detail : '模型这边出错了';
+}
+
 function onEvent(key, event) {
   const session = app.byKey.get(key);
   if (!session || !event) return;
@@ -7844,6 +7856,30 @@ function onEvent(key, event) {
       }
       break;
     }
+
+    // The provider stream can end with an error - rate limits, overload, bad credentials. Pi reports it
+    // as this event and previously nothing here handled it: the turn just stopped and the client kept
+    // showing a spinner with no explanation of why no answer arrived.
+    case 'error':
+      // Only report it. A rate limit or overload is usually retried right after this event, so
+      // clearing the streaming flag here would stop the sidebar spinner while Pi keeps working.
+      // `agent_settled` is the one that decides the turn is over.
+      toast(providerErrorText(event), 'error');
+      break;
+
+    // Rate limits and overloads are retried automatically; saying so keeps people from resending
+    // the same prompt by hand while they wait.
+    case 'auto_retry_start': {
+      const attempt = Number(event.attempt) || 1;
+      const max = Number(event.maxAttempts) || 0;
+      const why = event.errorMessage ? '：' + event.errorMessage : '';
+      toast('模型没有响应，正在重试' + (max ? '（' + attempt + '/' + max + '）' : '') + why, 'warning');
+      break;
+    }
+
+    case 'extension_error':
+      toast('扩展出错：' + (event.error || event.event || '原因不明'), 'error');
+      break;
 
     case 'agent_settled': {
       if (stopPending && stopPending.key === key) {
