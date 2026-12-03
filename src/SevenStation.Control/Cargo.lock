@@ -3248,7 +3248,7 @@ dependencies = [
 
 [[package]]
 name = "sevenstation-control"
-version = "0.5.27"
+version = "0.5.28"
 dependencies = [
  "serde",
  "serde_json",
