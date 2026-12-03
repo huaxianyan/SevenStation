@@ -31,6 +31,13 @@ if (-not (Test-Path $wix)) {
     throw "没找到 wix。装一下：dotnet tool install -g wix --version 5.0.2"
 }
 
+# The extensions are not part of the tool itself; a fresh machine or CI runner has none of them, and
+# `-ext` then fails with WIX0144. Adding them is idempotent, so run it every time.
+foreach ($ext in "WixToolset.UI.wixext", "WixToolset.Util.wixext", "WixToolset.BootstrapperApplications.wixext") {
+    & $wix extension add -g "$ext/5.0.2" *> $null
+    if ($LASTEXITCODE -ne 0) { throw "装不了 WiX 扩展 $ext" }
+}
+
 $text = Get-Content -Raw $project
 $match = [regex]::Match($text, '<Version>([^<]+)</Version>')
 if (-not $match.Success) { throw "找不到版本号：$project" }

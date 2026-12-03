@@ -97,12 +97,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
       - uses: gradle/actions/setup-gradle@v4
 
+      # The runner image already ships an Android SDK. android-actions/setup-android@v3 tries to
+      # install the legacy `tools` package, which no longer exists in the SDK repository, and dies
+      # before this job does anything. Locating sdkmanager directly avoids that entirely.
       - name: 装 SDK 平台与构建工具
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0"
+        run: |
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdkmanager="$(find "$sdk_root/cmdline-tools" -name sdkmanager -type f | sort | tail -1)"
+          echo "sdkmanager=$sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null || true
+          "$sdkmanager" --install "platforms;android-37.0" "build-tools;36.0.0"
 
       # The signing key is the only secret here. Without it the APK is unsigned and cannot
       # replace an installed copy, so the build fails rather than shipping a dead package.
