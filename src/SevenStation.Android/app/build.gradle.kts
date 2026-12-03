@@ -1,5 +1,8 @@
 import java.util.Properties
 
+// Kept next to the version in Seven Station Core's csproj; the build scripts compare the two.
+val androidVersion = "0.5.25"
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -29,8 +32,12 @@ android {
         applicationId = "com.neko7ina.sevenstation.android"
         minSdk { version = release(26) }
         targetSdk { version = release(37) }
-        versionCode = 50525
-        versionName = "0.5.25"
+        // Derived from versionName so the two can never drift apart. The formula keeps the value
+        // above the historic hardcoded 50525 and increases monotonically across minor bumps.
+        versionName = androidVersion
+        versionCode = androidVersion.split(".")
+            .map { it.toInt() }
+            .let { (major, minor, patch) -> major * 1_000_000 + minor * 10_000 + patch * 100 }
 
         // easyTier ships arm64 only; a 32-bit device would fail in System.loadLibrary instead of
         // degrading, so the other ABIs are cut rather than packaged half-working.

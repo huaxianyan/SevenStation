@@ -5,6 +5,8 @@
 # Output: dist/SevenStation-Android-<version>.apk and a same-named .sha256.
 # The version must match Seven Station Core; the signing key must match the published one, or the
 # update will refuse to install over an existing copy.
+#
+# Runs on both Windows and Linux so CI can reuse it instead of duplicating the steps.
 
 param(
     [switch]$SkipBuild
@@ -12,12 +14,28 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+$isWindowsHost = if (Test-Path variable:IsWindows) { $IsWindows } else { $true }
+$homeDir = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+
 $root = Split-Path -Parent $PSScriptRoot
 $android = Join-Path $root "src/SevenStation.Android"
 $dist = Join-Path $root "dist"
 
-$env:ANDROID_HOME = "C:\Users\7inaBranford\scoop\apps\android-clt\current"
-$env:JAVA_HOME = "C:\Users\7inaBranford\scoop\apps\temurin17-jdk\current"
+# Local machine defaults, but only when the environment value is missing or points nowhere: a
+# shell profile on this machine exports an openjdk17 path that does not exist, and gradlew then
+# fails with "JAVA_HOME is set to an invalid directory" before any Kotlin is compiled.
+if ($isWindowsHost) {
+    $localAndroid = "C:\Users\7inaBranford\scoop\apps\android-clt\current"
+    if (-not $env:ANDROID_HOME -or -not (Test-Path (Join-Path $env:ANDROID_HOME "build-tools"))) {
+        $env:ANDROID_HOME = $localAndroid
+    }
+    $localJdk = "C:\Users\7inaBranford\scoop\apps\temurin17-jdk\current"
+    if (-not $env:JAVA_HOME -or -not (Test-Path (Join-Path $env:JAVA_HOME "bin/java.exe"))) {
+        $env:JAVA_HOME = $localJdk
+    }
+}
+if (-not $env:ANDROID_HOME) { throw "ANDROID_HOME 没有设置" }
+if (-not $env:JAVA_HOME) { throw "JAVA_HOME 没有设置" }
 
 # --- version ----------------------------------------------------------------
 function Read-CoreVersion {
@@ -29,8 +47,8 @@ function Read-CoreVersion {
 
 function Read-AndroidVersion {
     $text = Get-Content (Join-Path $android "app/build.gradle.kts") -Raw
-    $match = [regex]::Match($text, 'versionName\s*=\s*"([^"]+)"')
-    if (-not $match.Success) { throw "build.gradle.kts 里没有 versionName" }
+    $match = [regex]::Match($text, 'val androidVersion\s*=\s*"([^"]+)"')
+    if (-not $match.Success) { throw "build.gradle.kts 里没有 androidVersion" }
     return $match.Groups[1].Value.Trim()
 }
 
@@ -43,7 +61,7 @@ if ($coreVersion -ne $androidVersion) {
 Write-Host "版本 $androidVersion"
 
 # --- signing ----------------------------------------------------------------
-$keystoreProps = Join-Path $env:USERPROFILE ".android/signing/SevenStation/keystore.properties"
+$keystoreProps = Join-Path $homeDir ".android/signing/SevenStation/keystore.properties"
 if (-not (Test-Path $keystoreProps)) {
     throw "找不到签名配置 $keystoreProps（备份在 \\Siren\homes\NeKo7inA\Dev\Android Signing\SevenStation）"
 }
@@ -55,7 +73,8 @@ $expected = "DBE111D3F8E18C30CDD87FBCF6028A279742567AD87D237C0A5FB23BEE6F51DA"
 if (-not $SkipBuild) {
     Push-Location $android
     try {
-        & (Join-Path $android "gradlew.bat") assembleRelease --no-daemon
+        $gradlew = if ($isWindowsHost) { "gradlew.bat" } else { "./gradlew" }
+        & (Join-Path $android $gradlew) assembleRelease --no-daemon
         if ($LASTEXITCODE -ne 0) { throw "gradlew assembleRelease 失败" }
     }
     finally {
@@ -71,7 +90,7 @@ if (-not (Test-Path $apk)) {
 # --- verify the signature ---------------------------------------------------
 $buildTools = Get-ChildItem (Join-Path $env:ANDROID_HOME "build-tools") -Directory |
     Sort-Object Name -Descending | Select-Object -First 1
-$apksigner = Join-Path $buildTools.FullName "apksigner.bat"
+$apksigner = Join-Path $buildTools.FullName $(if ($isWindowsHost) { "apksigner.bat" } else { "apksigner" })
 $certLine = & $apksigner verify --print-certs $apk | Select-String "SHA-256 digest" | Select-Object -First 1
 # Only the part after the label is the fingerprint; the label itself contains hex letters.
 $actual = (($certLine.ToString() -split "digest:")[1] -replace "[^0-9A-Fa-f]", "")
