@@ -67,7 +67,7 @@ Android 签名密钥放在仓库 Secrets 里，四个：`ANDROID_KEYSTORE_BASE64
 `ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。第一个是 keystore 文件的 base64：
 
 ```bash
-base64 -w0 ~/.android/signing/SevenStation/sevenstation.jks
+base64 -w0 ~/.android/signing/SevenStation/sevenstation-release.jks
 ```
 
 **这个密钥丢了就再也签不出能覆盖安装的包**，本机与 NAS 两处备份都要留。没配密钥时构建直接失败，

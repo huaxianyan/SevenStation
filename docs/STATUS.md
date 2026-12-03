@@ -1,10 +1,39 @@
 # 进度
 
+## STATUS-141：出包搬到 GitHub Actions，只手动触发（2026-12-03）
+
+用户要求 release 都走 Actions 构建，但不允许一推就自动跑，避免滥用构建额度。
+`.github/workflows/release.yml` 因此**只挂 `workflow_dispatch`**，没有 `push`、没有 `schedule`。
+
+结构：`verify`（十几秒，在 ubuntu 上）先校六处版本号、发布说明门禁、标签占用，任一不对在起 runner 前就失败；
+然后 `desktop`（windows）与 `android`（ubuntu）并行；`publish` 可选，勾上才打标签建 Release。
+输入两个：`version` 与 `publish`。
+
+首次实跑遇到的两个问题，都已在脚本与流程里收口：
+
+- **`android-actions/setup-android@v3` 直接撑不住**：它要装 SDK 仓库里早已没有的 legacy `tools` 包，
+  `Failed to find package 'tools'` 后在 setup 阶段就挂，APK 构建根本没开始。改成用它预装的 SDK，
+  `find "$ANDROID_HOME/cmdline-tools" -name sdkmanager` 定位后装 `platforms;android-37.0` 与 `build-tools;36.0.0`。
+- **WiX 扩展在干净环境里不存在**：本机早就装过，runner 上 `-ext WixToolset.UI.wixext` 报 WIX0144。
+  两个安装脚本开头现在幂等执行 `wix extension add -g <名字>/5.0.2`（实测已存在时退出码 0）。
+
+同时修掉的：`tauri.conf.json` 停在 0.5.23 与 `Cargo.toml` 对不上；`gradlew` 在 git 里是 `100644`，
+ubuntu runner 上必然 `Permission denied`；`versionCode` 手改容易漏，现在由 `androidVersion` 推导
+（0.5.26 → 52600）；`build-android.ps1` 写死本机路径，已改成跨平台，并且会验证 `JAVA_HOME\bin\java.exe` 真存在
+（这台机器的 PowerShell profile 把 `JAVA_HOME` 指向一个不存在的 `openjdk17\current`）。
+
+**验证结果**（run 47063757906，`publish=false`）：verify / desktop / android 全绿，publish 按预期跳过。
+产物：`SevenStationCore-Setup-0.5.26.exe` 44 MB、`SevenStation-Setup-0.5.26.exe` 3.9 MB、
+`SevenStation-Android-0.5.26.apk` 33.9 MB（签名指纹校验通过）。
+
+**0.5.25 已经发布过**（2026-12-02），所以当前工作版本是 0.5.26，标签与 Release 都还没建。
+发的时候把 `publish` 勾上重跑即可，不用改代码。
+
 ## STATUS-140：Android 0.5.25 出包（2026-12-03）
 
 Android 客户端第一次能出可覆盖安装的 APK。这一轮解决的都是「装不上 / 装上看不到 / 装完数据没了」这类出包问题。
 
-**签名**：release keystore 放在本机 `%USERPROFILE%\AndroidSigning\SevenStation\`，同时备份到 NAS 的
+**签名**：release keystore 放在本机 `%USERPROFILE%\.android\signing\SevenStation\`，同时备份到 NAS 的
 `\\Siren\homes\NeKo7inA\Dev\Android Signing\SevenStation\`。两处各有一份口令说明，丢了就再也签不出能覆盖更新的包。
 构建脚本 `scripts/build-android.ps1` 读 `SEVENSTATION_ANDROID_KEYSTORE` / `_PASSWORD` / `_ALIAS`，没配就报错退出。
 
