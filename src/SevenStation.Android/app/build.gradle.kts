@@ -1,6 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Release signing material lives outside the repository, next to the other Android credentials:
+// ~/.android/signing/SevenStation/. Without it a release build is simply unsigned instead of
+// failing, so a fresh machine can still compile.
+val keystorePropertiesFile = File(
+    System.getProperty("user.home"),
+    ".android/signing/SevenStation/keystore.properties",
+)
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -14,8 +29,19 @@ android {
         applicationId = "com.neko7ina.sevenstation.android"
         minSdk { version = release(26) }
         targetSdk { version = release(37) }
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 50525
+        versionName = "0.5.25"
+    }
+
+    signingConfigs {
+        if (keystorePropertiesFile.exists()) {
+            create("release") {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildFeatures {
@@ -25,6 +51,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystorePropertiesFile.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
