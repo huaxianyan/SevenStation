@@ -13,15 +13,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+
 import androidx.core.content.ContextCompat
 import kotlin.math.roundToInt
 
@@ -32,25 +31,29 @@ import kotlin.math.roundToInt
  */
 @Composable
 fun BootScreen(modifier: Modifier = Modifier) {
-    val logo = rememberLauncherLogo()
+    // The mark is drawn straight from the mipmap instead of being rasterised into a bitmap first.
+    // The old path asked for 120dp x density x 2 pixels, which on a 3x phone is 720 while the
+    // largest ic_launcher_foreground asset is 432 - so the logo was upscaled and soft. Drawing the
+    // drawable lets Android pick the right density bucket and only ever scales down.
+    val background = MaterialTheme.colorScheme.background
+    val mark = if (background.luminance() > 0.5f) Color.Black else Color.White
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(background),
     ) {
-        if (logo != null) {
-            Image(
-                bitmap = logo,
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                // An adaptive icon keeps a third of its box as padding, so the visible mark is
-                // smaller than this number suggests.
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(120.dp),
-            )
-        }
+        Image(
+            painter = painterResource(R.mipmap.ic_launcher_foreground),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(mark),
+            // 120dp is 360px on a 3x phone, under the 432px xxxhdpi asset, so the mark is only ever
+            // scaled down. The asset keeps a third of its box as adaptive-icon padding, which puts
+            // the visible mark at roughly 80dp.
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(120.dp),
+        )
 
         CircularProgressIndicator(
             modifier = Modifier
@@ -60,26 +63,5 @@ fun BootScreen(modifier: Modifier = Modifier) {
                 .size(28.dp),
             strokeWidth = 2.dp,
         )
-    }
-}
-
-/** The launcher icon is an adaptive icon, which is a Drawable rather than a Painter. */
-@Composable
-internal fun rememberLauncherLogo(): ImageBitmap? {
-    val context = LocalContext.current
-    val density = LocalDensity.current
-    return remember(density) {
-        runCatching {
-            val drawable = ContextCompat.getDrawable(context, R.mipmap.ic_launcher)
-                ?: return@runCatching null
-            // 120dp on screen needs 120 * density pixels. Rendering at twice that keeps it sharp
-            // whatever the scale; the previous fixed 288 was larger than the logo's box on paper
-            // but smaller than the on-screen size on any 3x phone, so it was upscaled and soft.
-            val size = (with(density) { 120.dp.toPx() } * 2).roundToInt().coerceAtLeast(288)
-            val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-            drawable.setBounds(0, 0, size, size)
-            drawable.draw(Canvas(bitmap))
-            bitmap.asImageBitmap()
-        }.getOrNull()
     }
 }
