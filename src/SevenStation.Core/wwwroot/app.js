@@ -2349,7 +2349,10 @@ function loadOlder() {
     button.textContent = '正在读…';
     button.disabled = true;
   }
-  send({ type: 'load_older', key: session.key, loaded: session.items.length });
+  // The Core pages by message count, while items is what the thread renders: one message can become
+  // several items, and notices live only in items. Sending the item count shifted the window and the
+  // pages overlapped, which showed up as duplicated history.
+  send({ type: 'load_older', key: session.key, loaded: session.raw.length });
 }
 
 function patchItem(item) {
@@ -7623,6 +7626,15 @@ function onSessionState(message) {
   }
 }
 
+/**
+ * Messages carry no id, so overlap is detected by role, timestamp and the first part of the content.
+ */
+function messageFingerprint(message) {
+  if (!message) return '';
+  const content = JSON.stringify(message.content || '');
+  return (message.role || '') + '|' + (message.timestamp || 0) + '|' + content.slice(0, 160);
+}
+
 function onOlderMessages(message) {
   const session = app.byKey.get(message.key);
   if (!session) return;
@@ -7634,7 +7646,29 @@ function onOlderMessages(message) {
     return;
   }
 
-  session.raw = older.concat(session.raw);
+  // Even with the right offset a page can overlap if messages arrived between requests. Trim the
+  // repeated tail before prepending so a shifted window never doubles up in the thread.
+  let incoming = older;
+  const probe = Math.min(incoming.length, session.raw.length, 6);
+  for (let n = probe; n > 0; n -= 1) {
+    let same = true;
+    for (let i = 0; i < n; i += 1) {
+      if (messageFingerprint(incoming[incoming.length - n + i]) !== messageFingerprint(session.raw[i])) {
+        same = false;
+        break;
+      }
+    }
+    if (same) {
+      incoming = incoming.slice(0, incoming.length - n);
+      break;
+    }
+  }
+  if (!incoming.length) {
+    if (current() === session) renderThread(true);
+    return;
+  }
+
+  session.raw = incoming.concat(session.raw);
   const built = buildItems(session.raw);
   // The message being generated is not in raw yet (it waits for message_end); keep it separately on rebuild.
   if (session.liveId) {

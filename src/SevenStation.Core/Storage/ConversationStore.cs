@@ -273,11 +273,15 @@ public sealed class ConversationStore : IDisposable
             }
 
             var skip = Math.Max(0, total - Math.Max(0, skipFromEnd) - Math.Max(0, limit));
+            // Only what is still unloaded. Near the top of the history the computed skip clamps to 0
+            // while a full page still gets requested, which returned rows the client already had and
+            // made the older pages overlap.
+            var take = Math.Max(0, total - Math.Max(0, skipFromEnd) - skip);
             using var command = _connection.CreateCommand();
             command.CommandText =
                 "SELECT payload FROM messages WHERE conversation_id = $id ORDER BY seq LIMIT $limit OFFSET $skip;";
             command.Parameters.AddWithValue("$id", id);
-            command.Parameters.AddWithValue("$limit", Math.Max(0, limit));
+            command.Parameters.AddWithValue("$limit", take);
             command.Parameters.AddWithValue("$skip", skip);
             using var reader = command.ExecuteReader();
             while (reader.Read())
