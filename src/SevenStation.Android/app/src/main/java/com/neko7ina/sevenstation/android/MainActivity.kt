@@ -1,6 +1,7 @@
 package com.neko7ina.sevenstation.android
 
 import android.graphics.Color
+import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -19,9 +20,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.Modifier
 
 /** Two screens: pairing before connecting, the web page after. Transitions come from NavMotion. */
@@ -33,9 +37,20 @@ private sealed interface Screen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Both strips stay transparent so the page colour, which paints the whole window, shows through.
+        // The icon colour has to follow the app's own theme, not the system one: with the app set to
+        // dark while the system is light, the default detection picks dark icons and they disappear
+        // against the dark boot screen.
+        val appearance = AppearanceStore(this)
+        fun appDark(): Boolean = when (appearance.value.theme) {
+            "light" -> false
+            "dark" -> true
+            else -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
+        }
+        var darkNow = appDark()
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkNow },
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { darkNow },
         )
         super.onCreate(savedInstanceState)
 
@@ -51,11 +66,23 @@ class MainActivity : ComponentActivity() {
         setContent {
             // The boot and pairing screens follow the app's own theme setting, the same way the
             // settings screen does; the system theme only decides when it is set to "system".
-            val appearanceStore = remember { AppearanceStore(this) }
+            val appearanceStore = remember { appearance }
             val darkTheme = when (appearanceStore.value.theme) {
                 "light" -> false
                 "dark" -> true
                 else -> isSystemInDarkTheme()
+            }
+
+            // The strips were set up before the composition existed. Set the icon colour here as well
+            // so the boot and pairing screens are covered: those screens follow the app's theme
+            // setting, while the default detection only looks at the system one, which left dark
+            // status bar icons on a dark boot screen where they cannot be seen.
+            val barView = LocalView.current
+            LaunchedEffect(darkTheme) {
+                WindowCompat.getInsetsController(window, barView).apply {
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
+                }
             }
 
             SevenStationTheme(darkTheme = darkTheme, dynamicColor = appearanceStore.value.dynamicColor) {
