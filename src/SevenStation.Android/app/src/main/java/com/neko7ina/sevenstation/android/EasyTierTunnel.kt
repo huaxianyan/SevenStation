@@ -21,6 +21,7 @@ object EasyTierTunnel {
     const val LocalPort = 8790
 
     private const val InstanceName = "sevenstation"
+    private const val DefaultHostname = "sevenstation-android"
     private const val InstanceId = "6f0b1c1e-8f9a-4c3d-9d21-6a1e2f7c4b10"
 
     private val running = AtomicBoolean(false)
@@ -50,6 +51,15 @@ object EasyTierTunnel {
      * Builds the TOML easyTier expects. Kept as a pure function so the shape can be asserted
      * without starting anything.
      */
+    /**
+     * easyTier shows this name to peers and in its own admin UI. Quotes and newlines would break the
+     * TOML string, so they are dropped rather than escaped.
+     */
+    internal fun hostnameOf(config: TunnelConfig): String {
+        val typed = config.name.trim().replace("\"", "").replace("\n", "").replace("\r", "")
+        return typed.ifEmpty { DefaultHostname }
+    }
+
     fun configOf(config: TunnelConfig): String {
         // A bare address is what easyTier itself accepts (the server config writes ipv4 = "10.77.7.1"),
         // so the user only ever types the address; the prefix of the network Core lives on is added
@@ -72,7 +82,7 @@ object EasyTierTunnel {
         }
 
         return """
-            hostname = "sevenstation-android"
+            hostname = "${hostnameOf(config)}"
             instance_name = "$InstanceName"
             instance_id = "$InstanceId"
             $selfAddress

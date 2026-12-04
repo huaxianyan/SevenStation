@@ -413,6 +413,15 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                     ) {
                         onChange(tunnel.copy(ipv4 = it))
                     }
+                    // Shown to peers and in easyTier's own admin UI; blank keeps the built-in name.
+                    TunnelField(
+                        "设备名称",
+                        tunnel.name,
+                        placeholder = "sevenstation-android",
+                        hint = "留空时显示为 sevenstation-android",
+                    ) {
+                        onChange(tunnel.copy(name = it))
+                    }
                     TunnelField("Core 虚拟地址", tunnel.host, placeholder = "10.126.126.1:8787") {
                         onChange(tunnel.copy(host = it))
                     }
@@ -789,6 +798,7 @@ private fun TunnelField(
     value: String,
     password: Boolean = false,
     placeholder: String = "",
+    hint: String = "",
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -800,6 +810,13 @@ private fun TunnelField(
             if (placeholder.isNotEmpty()) {
                 Text(placeholder, style = MaterialTheme.typography.bodySmall)
             }
+        },
+        // Material only shows the placeholder while the field has focus, so an empty optional field
+        // looks like it has nothing to say. The hint states the fallback that applies instead.
+        supportingText = if (hint.isNotEmpty()) {
+            { Text(hint, style = MaterialTheme.typography.bodySmall) }
+        } else {
+            null
         },
         visualTransformation = if (password) {
             PasswordVisualTransformation()

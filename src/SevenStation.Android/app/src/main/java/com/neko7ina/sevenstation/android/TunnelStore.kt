@@ -15,6 +15,11 @@ data class TunnelConfig(
     val host: String = "",
     val relay: String = "",
     /**
+     * What this device calls itself inside the easyTier network. Blank keeps the old fixed name, so
+     * existing installs are unaffected and nobody has to fill it in.
+     */
+    val name: String = "",
+    /**
      * Try a direct load even when the current Wi-Fi is not on the Core's subnet. Only worth turning
      * on when a cross-subnet route or a mesh network (ZeroTier, EasyTier) already reaches home.
      */
@@ -36,6 +41,7 @@ class TunnelStore(context: Context) {
             ipv4 = prefs.getString(KEY_IPV4, null) ?: "",
             host = prefs.getString(KEY_HOST, null) ?: "",
             relay = prefs.getString(KEY_RELAY, null) ?: "",
+            name = prefs.getString(KEY_NAME, null) ?: "",
             crossSubnet = prefs.getBoolean(KEY_CROSS_SUBNET, false),
         )
         set(value) {
@@ -46,6 +52,7 @@ class TunnelStore(context: Context) {
                 .putString(KEY_IPV4, value.ipv4)
                 .putString(KEY_HOST, value.host)
                 .putString(KEY_RELAY, value.relay)
+                .putString(KEY_NAME, value.name)
                 .putBoolean(KEY_CROSS_SUBNET, value.crossSubnet)
                 .apply()
         }
@@ -58,6 +65,7 @@ class TunnelStore(context: Context) {
         const val KEY_IPV4 = "tunnel.ipv4"
         const val KEY_HOST = "tunnel.host"
         const val KEY_RELAY = "tunnel.relay"
+        const val KEY_NAME = "tunnel.name"
         const val KEY_CROSS_SUBNET = "tunnel.crossSubnet"
     }
 }
