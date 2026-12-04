@@ -1,5 +1,33 @@
 # 进度
 
+## STATUS-144：启动页图标、系统栏着色与 EasyTier 设备名（2026-12-04）
+
+用户在外用手机连回家，报了三个问题。前两个都是「按系统的样子做，没按应用自己的样子做」。
+
+**启动页图标糊。** `rememberLauncherLogo()` 把 adaptive icon 画进
+`120dp × density × 2` 的位图——3 倍屏要 720px，而 `ic_launcher_foreground` 最大的资源是
+xxxhdpi 的 432px，放大 1.67 倍。注释里那句「渲染两倍保持清晰」把方向弄反了：渲染尺寸越大，
+越要放大源图。改成 `painterResource` 直接取 mipmap，让 Android 按密度挑源图，只缩不放；
+120dp 在 3 倍屏是 360px，安全。颜色按背景亮度取黑或白，与左侧栏同一套。
+`rememberLauncherLogo()` 随之删除。
+
+**状态栏图标在深色启动页上看不见。** `enableEdgeToEdge` 的自动判断只看**系统**深浅。
+用户应用内设了深色、系统还是浅色，于是状态栏图标取深色，压在深色启动页上就没了
+（虚拟键那边碰巧还能分辨，因为导航栏底色不同）。原来只有 `WebScreen` 里按页面背景色算
+图标亮暗那段，它在网页组合之后才跑，启动页与配对页没人管。现在在 Activity 层按应用主题
+显式设 `isAppearanceLightStatusBars` / `isAppearanceLightNavigationBars`，主题设置变化时重新应用；
+网页加载后 `WebScreen` 那段按 `header.bg` 的判断照旧生效，它更准。
+
+**EasyTier 设备名可以自定义。** `hostname` 原来写死 `sevenstation-android`，多台设备接同一个
+网络时分不清。`TunnelConfig` 加 `name`，`hostnameOf()` 去掉引号与换行（要嵌进 TOML 字符串
+字面量，带引号会把配置写坏），只有空白的输入按空处理、回落到原名。设置页在「本机虚拟 IP」
+下面加输入框，框下直接写回退值——M3 的 placeholder 只在聚焦时显示，空字段看起来像没内容。
+`HostnameTest` 锁住清洗与回退，13 个单测全过。
+
+真机验证（深色主题 + 应用内深色 + 系统浅色，正是出问题的那组）：启动页 π 纯白、边缘干净，
+转圈正常，状态栏与导航栏图标均为白色可见；抽屉、设置页、切会话遮罩一并截图确认。
+用户改完设备名后对端可见，确认生效。
+
 ## STATUS-143：手机侧栏与设置页原生化（2026-12-03）
 
 这轮把手机上的侧栏从网页搬到 Compose，顺带把设置页的排版按用户已有的两个项目对齐。
