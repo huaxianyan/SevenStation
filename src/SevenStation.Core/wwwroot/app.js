@@ -3690,26 +3690,42 @@ function renderAttachments() {
   el.attachments.innerHTML = '';
   el.attachments.hidden = app.attachments.length === 0;
   app.attachments.forEach((attachment, index) => {
+    const isFile = attachment.kind === 'file';
     const chip = document.createElement('div');
-    chip.className = 'attachment';
-    const img = document.createElement('img');
-    img.src = attachment.dataUrl;
-    img.alt = '';
+    chip.className = 'attachment' + (isFile ? ' attachment-file' : '');
+
+    if (isFile) {
+      // No thumbnail for a file; a page glyph says "document" in the same vocabulary as the file panel.
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox', '0 0 16 16');
+      icon.setAttribute('class', 'attachment-icon');
+      icon.setAttribute('aria-hidden', 'true');
+      const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      shape.setAttribute('d', 'M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5');
+      icon.appendChild(shape);
+      chip.appendChild(icon);
+    } else {
+      const img = document.createElement('img');
+      img.src = attachment.dataUrl;
+      img.alt = '';
+      chip.appendChild(img);
+    }
+
     const label = document.createElement('span');
     label.className = 'attachment-name';
     label.textContent = attachment.name || 'image';
-    label.title = attachment.name || 'image';
+    // Pi receives the path, not the chip, so the tooltip carries what will actually be read.
+    label.title = attachment.path || attachment.name || 'image';
     const remove = document.createElement('button');
     remove.className = 'attachment-remove';
     remove.type = 'button';
-    remove.title = '移除这张图';
-    remove.setAttribute('aria-label', '移除这张图');
+    remove.title = isFile ? '移除这个文件' : '移除这张图';
+    remove.setAttribute('aria-label', isFile ? '移除这个文件' : '移除这张图');
     remove.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>';
     remove.addEventListener('click', () => {
       app.attachments.splice(index, 1);
       renderAttachments();
     });
-    chip.appendChild(img);
     chip.appendChild(label);
     chip.appendChild(remove);
     el.attachments.appendChild(chip);
@@ -6748,6 +6764,42 @@ function markEchoesFailed(key) {
   }
 }
 
+/**
+ * Splits attachments into what the prompt can carry.
+ *
+ * Images become image blocks. Files cannot: Pi's prompt takes text and images only, so a file is
+ * named in the text and Pi reads it with its own tools. That is also why a path is worth more than
+ * the bytes - only the desktop shell can see one, and everything else falls back to inlining the
+ * content when the file is small and textual.
+ */
+function composePromptMessage(text, attachments) {
+  const list = attachments || [];
+  const images = list
+    .filter((attachment) => attachment.kind !== 'file')
+    .map((attachment) => ({
+      type: 'image',
+      data: attachment.data,
+      mimeType: attachment.mimeType,
+    }));
+
+  const files = list.filter((attachment) => attachment.kind === 'file');
+  if (!files.length) {
+    return { text, images };
+  }
+
+  const references = files.map((attachment) => {
+    if (attachment.path) {
+      return '- ' + attachment.path;
+    }
+    return '- ' + attachment.name + '（无路径，内容如下）\n```\n' + attachment.text + '\n```';
+  });
+
+  return {
+    text: (text ? text + '\n\n' : '') + '需要读取这些文件：\n' + references.join('\n'),
+    images,
+  };
+}
+
 function submitPrompt() {
   const text = el.input.value.trim();
 
@@ -6786,12 +6838,10 @@ function submitPrompt() {
     message: text,
   };
 
-  if (app.attachments.length) {
-    message.images = app.attachments.map((attachment) => ({
-      type: 'image',
-      data: attachment.data,
-      mimeType: attachment.mimeType,
-    }));
+  const composed = composePromptMessage(message.message, app.attachments);
+  message.message = composed.text;
+  if (composed.images.length) {
+    message.images = composed.images;
   }
 
   // Queued text never joins the thread; it is visible only in the pending panel. When idle the message is drawn immediately.
@@ -6833,8 +6883,35 @@ if (el.ctxRing) {
 el.fileInput.addEventListener('change', async () => {
   const files = [...el.fileInput.files];
   el.fileInput.value = '';
-  await addImageFiles(files);
+  await addFiles(files, []);
 });
+
+/* In the desktop shell the picker returns paths and the native drag and drop suppresses the browser
+ * events entirely, so neither can go through File objects. Both are routed to addPaths instead. */
+if (window.__TAURI__) {
+  el.attachBtn.onclick = async (event) => {
+    event.preventDefault();
+    try {
+      const paths = await window.__TAURI__.core.invoke('pick_files');
+      addPaths(paths || []);
+    } catch {
+      el.fileInput.click();
+    }
+  };
+
+  window.__TAURI__.window.getCurrentWindow().onDragDropEvent((event) => {
+    const payload = event && event.payload;
+    if (!payload) return;
+    if (payload.type === 'over') {
+      document.body.classList.add('dragging');
+    } else if (payload.type === 'drop') {
+      document.body.classList.remove('dragging');
+      addPaths(payload.paths);
+    } else {
+      document.body.classList.remove('dragging');
+    }
+  });
+}
 
 /* Context menu on path links.
  * The browser menu (open in new window / save link as / copy link) is meaningless for file
@@ -7130,11 +7207,23 @@ document.addEventListener('visibilitychange', () => {
 });
 
 document.addEventListener('paste', (event) => {
-  const files = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith('image/'));
+  const files = [...(event.clipboardData?.files || [])];
   if (!files.length) return;
   event.preventDefault();
-  addImageFiles(files);
+  addFiles(files, clipboardPaths(event.clipboardData));
 });
+
+/**
+ * Browsers expose no path for pasted files. Copying a file inside the shell can carry one, so read
+ * whatever the clipboard offers instead of assuming there is never a path.
+ */
+function clipboardPaths(data) {
+  const paths = [];
+  for (let index = 0; index < (data?.files || []).length; index += 1) {
+    paths.push('');
+  }
+  return paths;
+}
 
 let dragDepth = 0;
 document.addEventListener('dragenter', (event) => {
@@ -7158,7 +7247,7 @@ document.addEventListener('drop', async (event) => {
   event.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dragging');
-  await addImageFiles(files);
+  await addFiles(files, []);
 });
 
 /**
@@ -7204,26 +7293,127 @@ async function prepareImage(file) {
   return { dataUrl: canvas.toDataURL(output, 0.9), mimeType: output };
 }
 
-async function addImageFiles(files) {
-  const images = files.filter((file) => file.type.startsWith('image/'));
-  if (!images.length) {
-    if (files.length) toast('现在只能附加图片', 'warning');
-    return;
+/** Anything above this is not pasted into the message; the shell should hand Pi the path instead. */
+const MaxInlineFileBytes = 256 * 1024;
+
+/**
+ * One entry point for paste, drop and the picker, so all three behave the same.
+ *
+ * Images become image blocks and travel with the prompt as before. Everything else is a file:
+ * Pi's prompt takes text and images only, so a file is passed as its path and Pi reads it with
+ * its own tools - that is why a path is worth much more than the bytes. Only the desktop shell
+ * can see a path (the browser hides it), and for those the file falls back to its text content
+ * when it is small and textual.
+ *
+ * Paths may be supplied separately: the shell's native drop reports paths, the picker returns
+ * them in order, while drag and drop inside a browser has none.
+ */
+async function addFiles(files, paths) {
+  const list = [...files];
+  if (!list.length) return;
+
+  let rejected = 0;
+  for (let index = 0; index < list.length; index += 1) {
+    const file = list[index];
+    const path = paths && paths[index] ? paths[index] : '';
+
+    if ((file.type || '').startsWith('image/')) {
+      const prepared = await prepareImage(file);
+      const comma = prepared.dataUrl.indexOf(',');
+      app.attachments.push({
+        kind: 'image',
+        name: file.name || '粘贴的图片',
+        mimeType: prepared.mimeType,
+        data: prepared.dataUrl.slice(comma + 1),
+        dataUrl: prepared.dataUrl,
+      });
+      continue;
+    }
+
+    if (path) {
+      app.attachments.push({
+        kind: 'file',
+        name: file.name || path.split(/[\\/]/).pop(),
+        path,
+        size: file.size,
+        mimeType: file.type || '',
+      });
+      continue;
+    }
+
+    // No path: the only way left is to carry the content itself.
+    const text = file.size <= MaxInlineFileBytes ? await readTextFile(file) : null;
+    if (text === null) {
+      rejected += 1;
+      continue;
+    }
+
+    app.attachments.push({
+      kind: 'file',
+      name: file.name || '未命名文件',
+      path: '',
+      text,
+      size: file.size,
+      mimeType: file.type || '',
+    });
   }
 
-  for (const file of images) {
-    const prepared = await prepareImage(file);
-    const comma = prepared.dataUrl.indexOf(',');
+  if (rejected) {
+    toast('有 ' + rejected + ' 个文件读不成文本，浏览器里拿不到它们的路径；用桌面客户端拖动或选择可以把路径交给 Pi', 'warning');
+  }
+
+  renderAttachments();
+  el.input.focus();
+}
+
+/**
+ * The desktop shell reports real paths, both from its picker and from its native drag and drop
+ * (which also suppresses the browser events, so the page never sees those drops). A path is the
+ * best thing to hand Pi, so those entries skip the content entirely.
+ */
+function addPaths(paths) {
+  const list = (paths || []).filter((path) => typeof path === 'string' && path.trim());
+  if (!list.length) return;
+
+  const known = new Set(app.attachments.map((attachment) => attachment.path).filter(Boolean));
+  for (const path of list) {
+    if (known.has(path)) continue;
+    known.add(path);
     app.attachments.push({
-      name: file.name || '粘贴的图片',
-      mimeType: prepared.mimeType,
-      data: prepared.dataUrl.slice(comma + 1),
-      dataUrl: prepared.dataUrl,
+      kind: 'file',
+      name: path.split(/[\\/]/).pop() || path,
+      path,
+      size: 0,
+      mimeType: '',
     });
   }
 
   renderAttachments();
   el.input.focus();
+}
+
+/** Text only. A file whose bytes are not valid UTF-8, or that looks binary, is not inlined. */
+async function readTextFile(file) {
+  // FileReader rather than File.arrayBuffer(): same result, and it is the older API that every
+  // browser still ships.
+  const bytes = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result));
+    reader.onerror = () => resolve(null);
+    reader.readAsArrayBuffer(file);
+  });
+  if (!bytes) return null;
+
+  // A NUL byte in the first kilobyte is a reliable binary signal for the formats we care about.
+  const probe = bytes.subarray(0, Math.min(bytes.length, 1024));
+  if (probe.includes(0)) return null;
+
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // Not valid UTF-8: inlining it would put mojibake in the prompt.
+    return null;
+  }
 }
 
 /* ------------------------------------------------------------------ *

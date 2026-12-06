@@ -275,6 +275,18 @@ fn save_bounds(window: &WebviewWindow) {
 }
 
 #[tauri::command]
+async fn pick_files(app: tauri::AppHandle) -> Vec<String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    // Multiple files at once: attaching a batch is the common case (a screenshot and a log).
+    app.dialog()
+        .file()
+        .blocking_pick_files()
+        .map(|picked| picked.into_iter().map(|path| path.to_string()).collect())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
 async fn pick_folder(app: tauri::AppHandle, initial: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -500,6 +512,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(tauri::generate_handler![
+            pick_files,
             pick_folder,
             reveal_path,
             reveal_in_explorer,

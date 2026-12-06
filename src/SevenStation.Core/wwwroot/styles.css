@@ -2472,6 +2472,21 @@ body.dragging .composer-box {
   flex: none;
 }
 
+/* A file chip has no thumbnail; the glyph keeps the same 22px slot so chips line up. */
+.attachment-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  box-sizing: border-box;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--text-dim) 12%, transparent);
+}
+
 .attachment-name {
   overflow: hidden;
   text-overflow: ellipsis;
