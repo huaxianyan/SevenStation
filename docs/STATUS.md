@@ -1,5 +1,35 @@
 # 进度
 
+## STATUS-145：附件支持文件（2026-12-04）
+
+以前只有图片能附加，非图片会被拒绝（「现在只能附加图片」），拖进来同样没反应。
+
+**约束**：Pi 的 `prompt` 只有 `message` 与 `images` 两个字段，没有文件协议。所以文件不能像图片
+那样作为数据块送过去。
+
+**决定**：文件传路径，不传内容。写进正文，Pi 用自己已有的 read 工具去读——这正是「知道要读
+哪个文件」的意思，也顺便不占上下文：读多少由它判断。
+
+**路径从哪来**：浏览器出于安全不给 `File` 对象的真实路径，桌面壳能给。所以分两路——
+壳里走新增的 `pick_files` 与原生拖拽（`tauri://drag-drop` 带 paths），拿不到路径时回落到
+把文本内容内联（`FileReader` + 首 KB 的 NUL 探测 + UTF-8 严格解码，二进制与超 256 KB 的
+明确拒绝并提示用客户端）。
+
+**三种入口统一**：`addFiles(files, paths)` 是唯一入口，粘贴、拖拽、文件选择都走它。
+附件结构加 `kind`（`image` / `file`），文件 chip 用文档图标、tooltip 显示完整路径，
+同一路径重复添加会去重。
+
+**组装抽成纯函数** `composePromptMessage(text, attachments)`：图片进 `images`，文件拼成
+「需要读取这些文件：」+ 路径清单。抽出来是因为 `submitPrompt` 依赖完整 DOM，纯函数才能单测。
+
+**壳侧注意**：Tauri 的原生拖拽会抑制浏览器的 `drop`/`dragover`，所以两条路都要接——
+壳里监听 `tauri://drag-drop`，浏览器里保留 HTML5。`pick_folder` 的 `#[tauri::command]`
+曾被插入新函数时挤掉，编译报 `cannot find macro __cmd__pick_folder`，已修。
+
+`scripts/ui-tests/attachments-files.test.js` 锁住：图片成 image 附件、路径成 file 附件、
+无路径读文本、二进制拒绝、渲染两种 chip、组装结果（图片进 images / 文件进正文 / 不混）。
+jsdom 没有 `File.arrayBuffer` 与 `TextDecoder`，测试里补了后者、代码改用 `FileReader`。
+
 ## STATUS-144：启动页图标、系统栏着色与 EasyTier 设备名（2026-12-04）
 
 用户在外用手机连回家，报了三个问题。前两个都是「按系统的样子做，没按应用自己的样子做」。
