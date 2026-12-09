@@ -131,6 +131,17 @@ internal static class PiHost
             environment["SEVENSTATION_CONVERSATION_ID"] = conversationId;
         }
 
+        // Only this dictionary reaches the child: the proxy forwards these entries and nothing else,
+        // so a variable set on Core own process is invisible to Pi. That is why these two have to be
+        // copied explicitly instead of being set once in Program.cs.
+        foreach (var name in new[] { "SEVENSTATION_CORE_URL", "SEVENSTATION_CORE_TOKEN" })
+        {
+            if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } inherited)
+            {
+                environment[name] = inherited;
+            }
+        }
+
         return new PiCommand(PiLocator.ResolveNode(), arguments, environment);
     }
 }
