@@ -371,19 +371,48 @@ pub fn stop() -> Result<(), String> {
 pub fn restart() -> Result<(), String> {
     if service_exists() {
         // sc stop + sc start is two hops; merged into one so elevation needs a single UAC prompt.
+        //
+        // Each step is timed into control.log: a restart that reports failure while the service is
+        // actually back is impossible to diagnose from the outside, and that is exactly what
+        // happened on 2026-12-09 (stopped in 0.7s, started 21s later, UI still said failed).
+        let began = std::time::Instant::now();
         let (code, _) = run("sc.exe", &["stop", service()]);
+        crate::log_line(&format!(
+            "重启：sc stop 返回 {code}，耗时 {} ms",
+            began.elapsed().as_millis()
+        ));
         match code {
             0 => {}
             ERROR_ACCESS_DENIED => return elevate(&["restart"]),
             _ => {}
         }
-        // Do not give up when it will not stop: continue with start so the real reason surfaces. Previously wait_for(false) returned on timeout and the service stayed "stopped" with nobody to start it.
-        let _ = wait_for_tries(false, WAIT_STOP_TRIES);
+        // sc.exe stop already waits for the service to report STOPPED, so this normally returns at
+        // once; it only spins when the shutdown is still finishing.
+        let stopped = wait_for_tries(false, WAIT_STOP_TRIES);
+        crate::log_line(&format!(
+            "重启：等服务停下 -> {}，累计 {} ms",
+            if stopped.is_ok() { "已停" } else { "超时" },
+            began.elapsed().as_millis()
+        ));
+
         let (code, _) = run("sc.exe", &["start", service()]);
+        crate::log_line(&format!(
+            "重启：sc start 返回 {code}，累计 {} ms",
+            began.elapsed().as_millis()
+        ));
         return match code {
             0 => wait_for(true),
             ERROR_ACCESS_DENIED => elevate(&["restart"]),
-            _ => Err("Seven Station Core 没启动起来，可以在「事件查看器」里看服务为什么退出。".into()),
+            // sc start can answer "the service is stopping" and still take effect once it has
+            // finished, so trust the observed state over the exit code: reporting a failure that
+            // has already fixed itself is worse than waiting a few seconds longer.
+            _ => match wait_for(true) {
+                Ok(()) => {
+                    crate::log_line("重启：sc start 报错，但服务已经在运行");
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            },
         };
     }
 
