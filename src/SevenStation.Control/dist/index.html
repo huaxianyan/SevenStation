@@ -19,6 +19,7 @@
     --text-faint: #a9a9b1;
     --accent: #1a1a1d;
     --green: #189a4a;
+    --danger: #cf3b3b;
     --radius-card: 6px;
     --radius-pill: 999px;
     --font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
@@ -40,6 +41,7 @@
     --text-faint: #6e6e77;
     --accent: #f2f2f4;
     --green: #3ddc84;
+    --danger: #e87272;
   }
 
   * { box-sizing: border-box; }
@@ -87,6 +89,18 @@
     box-shadow: 0 0 0 4px rgba(24, 154, 74, .12);
   }
   .dot.off { background: var(--text-faint); box-shadow: 0 0 0 4px rgba(140, 140, 150, .12); }
+  /* 过渡态：还没有结果，所以用中性灰的环而不是绿点；绿色留给「确定在跑」。 */
+  .dot.busy {
+    width: 12px; height: 12px;
+    background: none;
+    border: 2px solid var(--border-strong);
+    border-top-color: var(--text-mute);
+    box-shadow: none;
+    animation: dot-spin .9s linear infinite;
+  }
+  @keyframes dot-spin { to { transform: rotate(360deg); } }
+  .status-sub.is-error { color: var(--danger); }
+  .btn.primary:disabled { background: var(--active); color: var(--text-faint); box-shadow: none; cursor: default; }
   .status-title { font-size: 15px; font-weight: 600; }
   .status-sub { margin-top: 3px; font-size: 12px; color: var(--text-mute); }
   .status-actions { display: flex; gap: 8px; }
@@ -532,7 +546,17 @@
         case 'ready': render(await invoke('read_state')); break;
         case 'start':
         case 'stop':
-        case 'restart': await invoke('control', { action: type }); break;
+        case 'restart':
+          // 清掉上一次的失败，再交给后端：过渡态由 operation 字段驱动，不靠这里的返回值。
+          opError = '';
+          try {
+            await invoke('control', { action: type });
+          } catch (error) {
+            // 失败要留在卡片上，toast 两秒就没了，正是「分不清卡住还是失败」的来源。
+            opError = typeof error === 'string' ? error : '这一步没做成。';
+            render(state || {});
+          }
+          break;
         case 'autostart': await invoke('set_autostart', { on: Boolean(extra.on) }); break;
         case 'lan': await invoke('set_lan', { on: Boolean(extra.on) }); break;
         case 'regenerate': await invoke('regenerate_token'); break;
@@ -546,6 +570,13 @@
   const el = (id) => document.getElementById(id);
 
   let state = null;
+  /// 上一个操作失败时留在卡片上的话；下一次操作开始时清掉。
+  let opError = '';
+  const operationText = {
+    start: { title: '正在启动…', sub: '通常几秒' },
+    stop: { title: '正在停止…', sub: '正在跑的对话会被停下，通常几秒' },
+    restart: { title: '正在重启…', sub: '先停再起，通常十几秒' },
+  };
   let dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
   if (dark) document.documentElement.setAttribute('data-theme', 'dark');
 
@@ -558,16 +589,39 @@
   function render(next) {
     state = next;
 
-    el('statusTitle').textContent = next.running ? '正在运行' : '已停止';
-    el('statusDot').className = next.running ? 'dot' : 'dot off';
-    el('statusSub').textContent = next.running
-      ? (next.mode === 'service'
-        ? [next.since, '后台服务，关掉这个窗口也照常跑'].filter(Boolean).join(' · ')
-        : '便携模式，关掉这个窗口 Seven Station Core 就停了')
-      : '客户端现在连不上，点「启动」把它拉起来';
+    // 过渡态压过结果态：重启走到一半时 running 是 false，照实画就会显示「已停止 / 启动」，
+    // 正好和用户刚点的那件事相反。
+    const op = next.operation ? operationText[next.operation] : null;
+    const busy = Boolean(op);
+
+    if (op) {
+      el('statusTitle').textContent = op.title;
+      el('statusDot').className = 'dot busy';
+      el('statusSub').textContent = op.sub;
+      el('statusSub').classList.remove('is-error');
+    } else if (opError) {
+      el('statusTitle').textContent = next.running ? '正在运行' : '已停止';
+      el('statusDot').className = next.running ? 'dot' : 'dot off';
+      el('statusSub').textContent = opError;
+      el('statusSub').classList.add('is-error');
+    } else {
+      el('statusTitle').textContent = next.running ? '正在运行' : '已停止';
+      el('statusDot').className = next.running ? 'dot' : 'dot off';
+      el('statusSub').classList.remove('is-error');
+      el('statusSub').textContent = next.running
+        ? (next.mode === 'service'
+          ? [next.since, '后台服务，关掉这个窗口也照常跑'].filter(Boolean).join(' · ')
+          : '便携模式，关掉这个窗口 Seven Station Core 就停了')
+        : '客户端现在连不上，点「启动」把它拉起来';
+    }
 
     el('toggleBtn').textContent = next.running ? '停止' : '启动';
     el('restartBtn').hidden = !(next.running && next.serviceInstalled);
+    // 这些操作都会停一次服务，过渡期间一律禁用，免得连点出两个交错的 stop/start。
+    el('toggleBtn').disabled = busy;
+    el('restartBtn').disabled = busy;
+    el('lanSwitch').disabled = busy;
+    el('autostartSwitch').disabled = busy || !next.serviceInstalled;
 
     // 局域网开着时别把 0.0.0.0 摊给用户看，换成这台机器在局域网里的地址。
     el('address').textContent = next.scope === 'lan' && next.localAddress
@@ -586,7 +640,6 @@
     el('version').textContent = next.version;
 
     el('autostartSwitch').classList.toggle('on', next.autostart);
-    el('autostartSwitch').disabled = !next.serviceInstalled;
     el('autostartText').textContent = next.serviceInstalled
       ? '系统启动时自动运行'
       : '便携模式不会自启';

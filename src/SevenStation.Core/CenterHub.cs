@@ -2999,8 +2999,21 @@ public sealed class CenterHub
             try
             {
                 var dispose = entry.Session.DisposeAsync().AsTask();
-                await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(3)));
-                await dispose; // 没抛就等它正常结束；超时时由 catch 兜住
+                var finished = await Task.WhenAny(dispose, Task.Delay(TimeSpan.FromSeconds(3)));
+                if (finished != dispose)
+                {
+                    // The budget above only decided how long to look. Awaiting unconditionally made
+                    // it a no-op: PiSession's own path can wait 8s twice, so one conversation could
+                    // hold shutdown for ~16s and two for over 30, which is how a stop ends up
+                    // looking stuck. Abandon it instead - the child is killed on dispose anyway.
+                    Log.Write($"关闭会话 {entry.Conversation.Id} 超过 3 秒未完成，不再等它");
+                    _ = dispose.ContinueWith(
+                        task => _ = task.Exception,
+                        TaskContinuationOptions.OnlyOnFaulted);
+                    continue;
+                }
+
+                await dispose; // 完成但抛错的，由 catch 兜住
             }
             catch (Exception error)
             {

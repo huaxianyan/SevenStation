@@ -15,14 +15,16 @@ struct TrayMenu {
 }
 
 #[tauri::command]
-fn set_pi_dir(path: String) -> Result<(), String> {
-    core::set_pi_dir(&path)
+async fn set_pi_dir(path: String) -> Result<(), String> {
+    // Writes the config and then restarts the service.
+    blocking(move || core::set_pi_dir(&path)).await
 }
 
 /// Restart the execution proxy: Pi only runs in the login session, so a stuck one needs somebody to collect and restart it.
 #[tauri::command]
-fn runner_restart() -> Result<String, String> {
-    core::restart_runner()
+async fn runner_restart() -> Result<String, String> {
+    // schtasks plus a settle delay.
+    blocking(core::restart_runner).await
 }
 
 
@@ -30,7 +32,13 @@ fn runner_restart() -> Result<String, String> {
 /// Plain HTTP over loopback: enough, and no HTTP client dependency.
 /// Returns the body as text; the QR code is SVG, so the page drops it straight into the DOM.
 #[tauri::command]
-fn core_api(method: String, path: String, body: Option<String>) -> Result<String, String> {
+async fn core_api(method: String, path: String, body: Option<String>) -> Result<String, String> {
+    // 20 s read timeout: while Core is stopping the socket accepts but never answers, and the page
+    // polls this every 2 s, so each poll froze the window.
+    blocking(move || core_api_now(&method, &path, body.as_deref())).await
+}
+
+fn core_api_now(method: &str, path: &str, body: Option<&str>) -> Result<String, String> {
     use std::io::{Read, Write};
     use std::net::TcpStream;
 
@@ -120,41 +128,74 @@ fn dechunk(text: &str) -> String {
     out
 }
 
-#[tauri::command]
-fn read_state() -> core::Snapshot {
-    core::snapshot()
+/// Runs a blocking job on the blocking pool. Every command that talks to SCM, spawns a process or
+/// does socket I/O has to go through here: a synchronous command executes on the WebView2 thread
+/// and freezes the window for as long as it runs.
+async fn blocking<T, F>(job: F) -> Result<T, String>
+where
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+    T: Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|error| format!("操作没跑完：{error}"))?
 }
 
 #[tauri::command]
-fn control(app: tauri::AppHandle, action: String) -> Result<(), String> {
+async fn read_state() -> core::Snapshot {
+    // Runs several sc.exe/tasklist probes; keep it off the UI thread.
+    tauri::async_runtime::spawn_blocking(core::snapshot)
+        .await
+        .unwrap_or_else(|_| core::snapshot())
+}
+
+/// Lifecycle actions run off the UI thread: a synchronous Tauri command executes on the WebView2
+/// thread, so a restart that waits tens of seconds freezes the window ("not responding") and even
+/// the state pushes cannot reach the page. spawn_blocking keeps the window alive and lets the page
+/// show "正在重启…" while this works.
+#[tauri::command]
+async fn control(app: tauri::AppHandle, action: String) -> Result<(), String> {
     match action.as_str() {
+        "start" | "stop" | "restart" => {}
+        _ => return Err("不认识的操作。".into()),
+    }
+
+    core::begin_operation(&action)?;
+    // Push at once so the page switches to the transition before anything slow happens.
+    publish(&app);
+
+    let job = action.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || match job.as_str() {
         "start" => core::start(),
         "stop" => core::stop(),
-        "restart" => core::restart(),
-        _ => Err("不认识的操作。".into()),
-    }?;
+        _ => core::restart(),
+    })
+    .await;
 
+    core::end_operation();
+    publish(&app);
+
+    result.map_err(|error| format!("操作没跑完：{error}"))?
+}
+
+#[tauri::command]
+async fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    blocking(move || core::set_autostart(on)).await?;
     publish(&app);
     Ok(())
 }
 
 #[tauri::command]
-fn set_autostart(app: tauri::AppHandle, on: bool) -> Result<(), String> {
-    core::set_autostart(on)?;
+async fn set_lan(app: tauri::AppHandle, on: bool) -> Result<(), String> {
+    // Opens firewall rules and restarts the service: several netsh calls plus a full stop/start.
+    blocking(move || core::set_lan(on)).await?;
     publish(&app);
     Ok(())
 }
 
 #[tauri::command]
-fn set_lan(app: tauri::AppHandle, on: bool) -> Result<(), String> {
-    core::set_lan(on)?;
-    publish(&app);
-    Ok(())
-}
-
-#[tauri::command]
-fn regenerate_token(app: tauri::AppHandle) -> Result<(), String> {
-    core::regenerate_token()?;
+async fn regenerate_token(app: tauri::AppHandle) -> Result<(), String> {
+    blocking(core::regenerate_token).await?;
     publish(&app);
     let _ = app.emit("toast", "新令牌已生效，其他设备要用它重新连一次。".to_string());
     Ok(())
@@ -206,15 +247,25 @@ fn publish(app: &tauri::AppHandle) {
         } else {
             "已停止".to_string()
         });
-        let _ = menu.toggle.set_text(if snapshot.running { "停止 Seven Station Core" } else { "启动 Seven Station Core" });
+        let label = match snapshot.operation.as_deref() {
+            Some("restart") => "正在重启…",
+            Some("start") => "正在启动…",
+            Some("stop") => "正在停止…",
+            _ if snapshot.running => "停止 Seven Station Core",
+            _ => "启动 Seven Station Core",
+        };
+        let _ = menu.toggle.set_text(label);
     }
 
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_tooltip(Some(if snapshot.running {
-            "Seven Station Core · 正在运行"
-        } else {
-            "Seven Station Core · 已停止"
-        }));
+        let text = match snapshot.operation.as_deref() {
+            Some("restart") => "Seven Station Core · 正在重启",
+            Some("start") => "Seven Station Core · 正在启动",
+            Some("stop") => "Seven Station Core · 正在停止",
+            _ if snapshot.running => "Seven Station Core · 正在运行",
+            _ => "Seven Station Core · 已停止",
+        };
+        let _ = tray.set_tooltip(Some(text));
     }
 }
 
@@ -249,15 +300,23 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show_window(app),
             "toggle" => {
-                let running = core::snapshot().running;
-                let result = if running { core::stop() } else { core::start() };
-                match result {
-                    Ok(()) => publish(app),
-                    Err(message) => {
-                        show_window(app);
-                        let _ = app.emit("toast", message);
+                // The tray handler runs on the window thread: starting or stopping here would freeze
+                // the window the same way the old synchronous command did.
+                let handle = app.clone();
+                std::thread::spawn(move || {
+                    let running = core::snapshot().running;
+                    let action = if running { "stop" } else { "start" };
+                    if core::begin_operation(action).is_ok() {
+                        publish(&handle);
+                        let result = if running { core::stop() } else { core::start() };
+                        core::end_operation();
+                        publish(&handle);
+                        if let Err(message) = result {
+                            show_window(&handle);
+                            let _ = handle.emit("toast", message);
+                        }
                     }
-                }
+                });
             }
             "quit" => app.exit(0),
             _ => {}
@@ -371,10 +430,13 @@ fn main() {
                 Err(message) => log_line(&format!("执行代理没挂上：{message}")),
             });
 
-            // Push state every 3s; the service and listen address can be changed elsewhere.
+            // Push state periodically; the service and listen address can be changed elsewhere.
+            // Faster while a lifecycle action runs so the page can show the transition, and it has
+            // to notice the moment the action ends.
             let poller = app.handle().clone();
             std::thread::spawn(move || loop {
-                std::thread::sleep(std::time::Duration::from_secs(3));
+                let busy = core::current_operation().is_some();
+                std::thread::sleep(std::time::Duration::from_millis(if busy { 500 } else { 3000 }));
                 publish(&poller);
             });
 

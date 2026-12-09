@@ -48,6 +48,10 @@ pub const ELEVATE_FLAG: &str = "--do";
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const ERROR_ACCESS_DENIED: i32 = 5;
+/// The service object still exists: RUNNING, START_PENDING, PAUSED and STOP_PENDING all answer this.
+const ERROR_SERVICE_ALREADY_RUNNING: i32 = 1056;
+/// Nothing is running; stopping a stopped service is not a failure.
+const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
 const DEFAULT_LISTEN: &str = "http://127.0.0.1:8787";
 
 #[derive(Serialize, Clone)]
@@ -68,6 +72,34 @@ pub struct Snapshot {
     /// Pi install directory recorded in the config (empty means not configured yet; Core probes on every start).
     pub pi_directory: String,
     pub pi_ready: bool,
+    /// Which lifecycle action is running right now (start / stop / restart), if any. The page needs
+    /// it to show a transition instead of "已停止" in the middle of a restart.
+    pub operation: Option<String>,
+}
+
+// ------------------------------ Operations ------------------------------
+
+/// One lifecycle action at a time. The buttons are disabled in the page, but the tray, a second
+/// click and the timer push can all race in, and two interleaved `sc stop`/`sc start` pairs are
+/// worse than a refusal.
+static OPERATION: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn begin_operation(kind: &str) -> Result<(), String> {
+    let mut slot = OPERATION.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.is_some() {
+        return Err("上一个操作还没做完，稍等一下。".into());
+    }
+    *slot = Some(kind.to_string());
+    Ok(())
+}
+
+pub fn end_operation() {
+    let mut slot = OPERATION.lock().unwrap_or_else(|e| e.into_inner());
+    *slot = None;
+}
+
+pub fn current_operation() -> Option<String> {
+    OPERATION.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 // ------------------------------ Directories ------------------------------
@@ -143,6 +175,7 @@ pub fn snapshot() -> Snapshot {
         since: since_text(),
         pi_directory,
         pi_ready,
+        operation: current_operation(),
     }
 }
 
@@ -309,9 +342,52 @@ fn service_exists() -> bool {
     run("sc.exe", &["query", service()]).0 == 0
 }
 
-fn service_running() -> bool {
+/// SCM reports seven states and we only ever asked "is it RUNNING". STOP_PENDING does not contain
+/// the word RUNNING, so "stopping" read as "stopped": a restart then fired `sc start` 66 ms after
+/// `sc stop` and got 1056 back, and nothing ever started the service again.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ServiceState {
+    Stopped,
+    StartPending,
+    StopPending,
+    Running,
+    ContinuePending,
+    PausePending,
+    Paused,
+    /// sc query failed or said something we do not recognise. Never satisfies a wait.
+    Unknown,
+}
+
+fn service_state() -> ServiceState {
     let (code, text) = run("sc.exe", &["query", service()]);
-    code == 0 && text.contains("RUNNING")
+    if code != 0 {
+        return ServiceState::Unknown;
+    }
+    parse_state(&text)
+}
+
+/// The number after STATE is language independent, the label is not, so key off the number.
+fn parse_state(text: &str) -> ServiceState {
+    let number = text
+        .lines()
+        .find(|line| line.trim_start().starts_with("STATE"))
+        .and_then(|line| line.split_whitespace().nth(2))
+        .and_then(|value| value.parse::<u32>().ok());
+
+    match number {
+        Some(1) => ServiceState::Stopped,
+        Some(2) => ServiceState::StartPending,
+        Some(3) => ServiceState::StopPending,
+        Some(4) => ServiceState::Running,
+        Some(5) => ServiceState::ContinuePending,
+        Some(6) => ServiceState::PausePending,
+        Some(7) => ServiceState::Paused,
+        _ => ServiceState::Unknown,
+    }
+}
+
+fn service_running() -> bool {
+    service_state() == ServiceState::Running
 }
 
 fn autostart_on() -> bool {
@@ -319,19 +395,40 @@ fn autostart_on() -> bool {
     code == 0 && text.contains("AUTO_START")
 }
 
+/// A portable Core is whatever answers on the port. Counting tasklist entries by image name also
+/// counted the execution proxy, which shares the file name and lives as long as the login session -
+/// so the page reported "portable running" with nothing listening, and the stop button then killed
+/// the proxy along with it.
 fn portable_running() -> bool {
-    let (_, text) = run("tasklist.exe", &["/FI", &format!("IMAGENAME eq {CORE_EXE}"), "/NH"]);
-    text.contains(CORE_EXE)
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port())),
+        std::time::Duration::from_millis(300),
+    )
+    .is_ok()
+}
+
+/// PIDs of a portable Core, excluding the proxy. Killing by image name would take the proxy down
+/// too, which costs Pi until someone restarts it.
+fn portable_core_pids() -> Vec<u32> {
+    let (code, text) = run(
+        "powershell.exe",
+        &[
+            "-NoProfile",
+            "-Command",
+            "Get-CimInstance Win32_Process -Filter \"Name='SevenStation.Core.exe'\" | Where-Object { $_.CommandLine -notlike '*--runner*' } | ForEach-Object { $_.ProcessId }",
+        ],
+    );
+    if code != 0 {
+        return Vec::new();
+    }
+    text.split_whitespace()
+        .filter_map(|value| value.parse().ok())
+        .collect()
 }
 
 pub fn start() -> Result<(), String> {
     if service_exists() {
-        let (code, _) = run("sc.exe", &["start", service()]);
-        return match code {
-            0 => wait_for(true),
-            ERROR_ACCESS_DENIED => elevate(&["start"]),
-            _ => Err("Seven Station Core 没启动起来，可以在「事件查看器」里看服务为什么退出。".into()),
-        };
+        return start_service();
     }
 
     let exe = core_exe_path()?;
@@ -347,73 +444,80 @@ pub fn start() -> Result<(), String> {
     Ok(())
 }
 
-pub fn stop() -> Result<(), String> {
-    if service_exists() {
-        let (code, _) = run("sc.exe", &["stop", service()]);
-        return match code {
-            0 => wait_for(false),
-            ERROR_ACCESS_DENIED => elevate(&["stop"]),
-            _ => Err("Seven Station Core 没停下来，稍后再试一次。".into()),
-        };
+/// Ask SCM to start and wait for RUNNING. 1056 is not a failure: the service object still exists
+/// while it is stopping, and START_PENDING answers the same way.
+fn start_service() -> Result<(), String> {
+    let (code, text) = run("sc.exe", &["start", service()]);
+    match code {
+        0 | ERROR_SERVICE_ALREADY_RUNNING => {}
+        ERROR_ACCESS_DENIED => return elevate(&["start"]),
+        other => {
+            crate::log_line(&format!(
+                "启动：sc start 返回 {other}：{}",
+                text.trim().lines().next().unwrap_or("")
+            ));
+            return Err("Seven Station Core 没启动起来，可以在「事件查看器」里看服务为什么退出。".into());
+        }
     }
 
-    if !portable_running() {
+    wait_for(ServiceState::Running, WAIT_START_TRIES).map_err(start_message)
+}
+
+/// Ask SCM to stop and wait for STOPPED. Waiting on "not RUNNING" is what broke restarts: the
+/// service answers STOP_PENDING for seconds, which is not the same as stopped.
+fn stop_service() -> Result<(), String> {
+    let (code, text) = run("sc.exe", &["stop", service()]);
+    match code {
+        0 | ERROR_SERVICE_NOT_ACTIVE => {}
+        ERROR_ACCESS_DENIED => return elevate(&["stop"]),
+        other => {
+            crate::log_line(&format!(
+                "停止：sc stop 返回 {other}：{}",
+                text.trim().lines().next().unwrap_or("")
+            ));
+            return Err("Seven Station Core 没停下来，稍后再试一次。".into());
+        }
+    }
+
+    wait_for(ServiceState::Stopped, WAIT_STOP_TRIES).map_err(stop_message)
+}
+
+pub fn stop() -> Result<(), String> {
+    if service_exists() {
+        return stop_service();
+    }
+
+    let pids = portable_core_pids();
+    if pids.is_empty() {
         return Ok(());
     }
 
-    run("taskkill.exe", &["/IM", CORE_EXE, "/T", "/F"]);
-    if portable_running() {
-        return Err("Seven Station Core 没停下来，稍后再试一次。".into());
+    for pid in &pids {
+        run("taskkill.exe", &["/PID", &pid.to_string(), "/T", "/F"]);
     }
-    Ok(())
+
+    for _ in 0..20 {
+        if portable_core_pids().is_empty() {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    Err("Seven Station Core 没停下来，稍后再试一次。".into())
 }
 
 pub fn restart() -> Result<(), String> {
     if service_exists() {
-        // sc stop + sc start is two hops; merged into one so elevation needs a single UAC prompt.
-        //
-        // Each step is timed into control.log: a restart that reports failure while the service is
-        // actually back is impossible to diagnose from the outside, and that is exactly what
-        // happened on 2026-12-09 (stopped in 0.7s, started 21s later, UI still said failed).
+        // One combined action so elevation only costs a single UAC prompt, but each step has to be
+        // driven by the real state: the previous version read STOP_PENDING as "stopped", fired
+        // sc start 66 ms after sc stop, got 1056 back and then waited 30 s for a service that was
+        // in the middle of stopping. That is the 2026-12-09 failure.
         let began = std::time::Instant::now();
-        let (code, _) = run("sc.exe", &["stop", service()]);
-        crate::log_line(&format!(
-            "重启：sc stop 返回 {code}，耗时 {} ms",
-            began.elapsed().as_millis()
-        ));
-        match code {
-            0 => {}
-            ERROR_ACCESS_DENIED => return elevate(&["restart"]),
-            _ => {}
-        }
-        // sc.exe stop already waits for the service to report STOPPED, so this normally returns at
-        // once; it only spins when the shutdown is still finishing.
-        let stopped = wait_for_tries(false, WAIT_STOP_TRIES);
-        crate::log_line(&format!(
-            "重启：等服务停下 -> {}，累计 {} ms",
-            if stopped.is_ok() { "已停" } else { "超时" },
-            began.elapsed().as_millis()
-        ));
+        stop_service()?;
+        crate::log_line(&format!("重启：已停止，耗时 {} ms", began.elapsed().as_millis()));
 
-        let (code, _) = run("sc.exe", &["start", service()]);
-        crate::log_line(&format!(
-            "重启：sc start 返回 {code}，累计 {} ms",
-            began.elapsed().as_millis()
-        ));
-        return match code {
-            0 => wait_for(true),
-            ERROR_ACCESS_DENIED => elevate(&["restart"]),
-            // sc start can answer "the service is stopping" and still take effect once it has
-            // finished, so trust the observed state over the exit code: reporting a failure that
-            // has already fixed itself is worse than waiting a few seconds longer.
-            _ => match wait_for(true) {
-                Ok(()) => {
-                    crate::log_line("重启：sc start 报错，但服务已经在运行");
-                    Ok(())
-                }
-                Err(error) => Err(error),
-            },
-        };
+        start_service()?;
+        crate::log_line(&format!("重启：已运行，总耗时 {} ms", began.elapsed().as_millis()));
+        return Ok(());
     }
 
     stop()?;
@@ -424,23 +528,32 @@ pub fn restart() -> Result<(), String> {
 const WAIT_STOP_TRIES: u32 = 90;
 const WAIT_START_TRIES: u32 = 60;
 
-fn wait_for(running: bool) -> Result<(), String> {
-    wait_for_tries(running, if running { WAIT_START_TRIES } else { WAIT_STOP_TRIES })
-}
-
-fn wait_for_tries(running: bool, tries: u32) -> Result<(), String> {
+fn wait_for(target: ServiceState, tries: u32) -> Result<(), ServiceState> {
+    let mut seen = ServiceState::Unknown;
     for _ in 0..tries {
-        if service_running() == running {
+        seen = service_state();
+        if seen == target {
             return Ok(());
         }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(std::time::Duration::from_millis(250));
     }
+    Err(seen)
+}
 
-    Err(if running {
-        "Seven Station Core 没启动起来，可以在「事件查看器」里看服务为什么退出。".to_string()
-    } else {
-        "Seven Station Core 没停下来，稍后再试一次。".to_string()
-    })
+fn stop_message(seen: ServiceState) -> String {
+    match seen {
+        ServiceState::StopPending => "Seven Station Core 还在停止，稍后再试一次。".to_string(),
+        _ => "Seven Station Core 没停下来，稍后再试一次。".to_string(),
+    }
+}
+
+fn start_message(seen: ServiceState) -> String {
+    match seen {
+        ServiceState::StartPending => {
+            "Seven Station Core 还在启动，稍等一下再看。".to_string()
+        }
+        _ => "Seven Station Core 没启动起来，可以在「事件查看器」里看服务为什么退出。".to_string(),
+    }
 }
 
 pub fn core_exe_path() -> Result<PathBuf, String> {
@@ -767,24 +880,12 @@ pub fn run_elevated(args: &[String]) -> i32 {
         None => return 2,
     };
 
+    // Reuse the same routines as the unelevated path instead of a second copy of the sequence:
+    // the copy is how the state bug survived in two places at once.
     match first {
-        "start" => {
-            run("sc.exe", &["start", service()]);
-            wait_for(true).ok();
-            0
-        }
-        "stop" => {
-            run("sc.exe", &["stop", service()]);
-            wait_for(false).ok();
-            0
-        }
-        "restart" => {
-            run("sc.exe", &["stop", service()]);
-            wait_for(false).ok();
-            run("sc.exe", &["start", service()]);
-            wait_for(true).ok();
-            0
-        }
+        "start" => return if start_service().is_ok() { 0 } else { 1 },
+        "stop" => return if stop_service().is_ok() { 0 } else { 1 },
+        "restart" => return if restart().is_ok() { 0 } else { 1 },
         "autostart-on" => run("sc.exe", &["config", service(), "start=", "auto"]).0,
         "autostart-off" => run("sc.exe", &["config", service(), "start=", "demand"]).0,
         "lan" => match args.get(1).map(|value| value.as_str()) {
@@ -860,4 +961,52 @@ fn open_folder(path: &std::path::Path) -> Result<(), String> {
         .spawn()
         .map_err(|error| format!("打不开目录：{error}"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod state_tests {
+    use super::{parse_state, ServiceState};
+
+    fn query(state: &str) -> String {
+        format!(
+            "SERVICE_NAME: SevenStationCore
+        TYPE               : 10  WIN32_OWN_PROCESS
+        STATE              : {state}
+        WIN32_EXIT_CODE    : 0  (0x0)
+        SERVICE_EXIT_CODE  : 0  (0x0)
+        CHECKPOINT         : 0x0
+        WAIT_HINT          : 0x0
+"
+        )
+    }
+
+    #[test]
+    fn recognises_every_state() {
+        assert_eq!(parse_state(&query("1  STOPPED")), ServiceState::Stopped);
+        assert_eq!(parse_state(&query("2  START_PENDING")), ServiceState::StartPending);
+        assert_eq!(parse_state(&query("3  STOP_PENDING")), ServiceState::StopPending);
+        assert_eq!(parse_state(&query("4  RUNNING")), ServiceState::Running);
+        assert_eq!(parse_state(&query("7  PAUSED")), ServiceState::Paused);
+    }
+
+    /// The whole 2026-12-09 restart failure came from treating STOP_PENDING as stopped.
+    #[test]
+    fn stopping_is_not_stopped() {
+        assert_ne!(parse_state(&query("3  STOP_PENDING")), ServiceState::Stopped);
+        assert_ne!(parse_state(&query("2  START_PENDING")), ServiceState::Running);
+    }
+
+    /// Localised Windows prints a translated label; the number stays the same, so it must carry.
+    #[test]
+    fn label_language_does_not_matter() {
+        assert_eq!(parse_state(&query("4  \u{6b63}\u{5728}\u{8fd0}\u{884c}")), ServiceState::Running);
+        assert_eq!(parse_state(&query("1  \u{5df2}\u{505c}\u{6b62}")), ServiceState::Stopped);
+    }
+
+    #[test]
+    fn unknown_input_never_matches_a_target() {
+        assert_eq!(parse_state("SERVICE_NAME: x"), ServiceState::Unknown);
+        assert_eq!(parse_state("STATE : 99  WHATEVER"), ServiceState::Unknown);
+        assert_eq!(parse_state(""), ServiceState::Unknown);
+    }
 }
