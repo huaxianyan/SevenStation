@@ -55,17 +55,18 @@
     <!-- Launch Control when the install finishes: the installer stops whatever Control was running,
          so leaving the user to hunt for the entry afterwards is the wrong ending.
 
-         Three shapes were tried before this one, each failing for a different reason:
-         - Burn LaunchTarget: the hyperlinkLicense finish page renders no launch button at all,
-           even though the variable resolves to the correct path (visible in the bundle log).
-         - immediate FileRef action in the execute sequence: immediate actions are evaluated before
-           the script runs, so Control.exe did not exist yet and the launch failed silently.
-         - deferred with asyncNoWait: rejected by the compiler, and deferred would wait for the
-           process to exit anyway.
-         What works is a deferred action (files are in place) that hands off through `start`, which
-         detaches the child so the process does not die with Setup. -->
+         The path must come from [#ControlExe], not from a hand-written directory name. Every earlier
+         attempt spelled it "Seven Station Core" while INSTALLFOLDER is "SevenStation Core" (line 92),
+         so both this action and Burn's LaunchTarget were pointing at a directory that does not exist;
+         the bundle log shows it plainly: `Error 0x80070002: Failed to launch target` (that is
+         ERROR_FILE_NOT_FOUND, not ERROR_ELEVATION_REQUIRED), repeated 15 times, with nothing on screen
+         because this action runs Return="ignore". Do not reintroduce a literal path here.
+
+         deferred so the files are already on disk; `start` detaches so Setup does not wait for Control
+         to exit. The window title is given explicitly: a bare "" can be consumed as an empty title and
+         the path then gets treated as the title. -->
     <CustomAction Id="SetStartControl" Property="StartControlCmd"
-                  Value="&quot;[System64Folder]cmd.exe&quot; /c start &quot;&quot; &quot;[ProgramFiles64Folder]Seven Station Core\SevenStation.Control.exe&quot;" />
+                  Value="&quot;[System64Folder]cmd.exe&quot; /c start &quot;Seven Station Control&quot; &quot;[#ControlExe]&quot;" />
     <CustomAction Id="StartControlCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
