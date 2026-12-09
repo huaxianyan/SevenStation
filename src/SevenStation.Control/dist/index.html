@@ -67,7 +67,8 @@
     flex-direction: column;
     gap: 10px;
     padding: 16px;
-    overflow: hidden;
+    /* 窗口压到最小尺寸时三张卡加起来会比视口高：宁可整页滚动，也不要把日志裁掉一半。 */
+    overflow-y: auto;
   }
 
   .status-card {
@@ -438,11 +439,12 @@
     </div>
     <div class="row">
       <span class="label">局域网连接</span>
+      <span class="value"></span>
       <button class="switch" id="lanSwitch"><i></i></button>
     </div>
   </section>
 
-  <section class="card logs-card" style="flex: 1; min-height: 168px; display: flex; flex-direction: column;">
+  <section class="card logs-card" style="flex: 1 1 168px; min-height: 168px; display: flex; flex-direction: column;">
     <div class="card-head"><h3>最近日志</h3><button class="link" id="openLogs">打开目录</button></div>
     <pre class="logs" id="logs"></pre>
   </section>

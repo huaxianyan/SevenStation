@@ -14,5 +14,10 @@ fn main() {
             "core_api",
         ]),
     );
-    tauri_build::try_build(attributes).expect("tauri 构建脚本失败");
+    // Control requires administrator rights, declared in the manifest rather than detected at
+    // runtime: elevation then happens at process start, so the installer finish page can launch it
+    // and the UAC prompt belongs to Windows instead of a relaunch that dies with the installer.
+    let windows = tauri_build::WindowsAttributes::new().app_manifest(include_str!("app.manifest"));
+
+    tauri_build::try_build(attributes.windows_attributes(windows)).expect("tauri 构建脚本失败");
 }
