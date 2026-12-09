@@ -53,14 +53,21 @@
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <!-- Launch Control when the install finishes: the installer stops whatever Control was running,
-         so leaving the user to hunt for the entry afterwards is the wrong ending. FileRef without
-         ExeCommand starts the file and returns at once (asyncNoWait only does anything on an
-         immediate action; on a deferred one Setup would wait for Control to exit and hang). Skipped
-         on uninstall for obvious reasons.
-         Burn's own LaunchTarget does not help here: the hyperlinkLicense theme's finish page has no
-         launch button, verified in its log (the variable resolves correctly to the real path). -->
-    <CustomAction Id="StartControl" FileRef="ControlExe" ExeCommand="" Execute="immediate"
-                  Impersonate="yes" Return="asyncNoWait" />
+         so leaving the user to hunt for the entry afterwards is the wrong ending.
+
+         Three shapes were tried before this one, each failing for a different reason:
+         - Burn LaunchTarget: the hyperlinkLicense finish page renders no launch button at all,
+           even though the variable resolves to the correct path (visible in the bundle log).
+         - immediate FileRef action in the execute sequence: immediate actions are evaluated before
+           the script runs, so Control.exe did not exist yet and the launch failed silently.
+         - deferred with asyncNoWait: rejected by the compiler, and deferred would wait for the
+           process to exit anyway.
+         What works is a deferred action (files are in place) that hands off through `start`, which
+         detaches the child so the process does not die with Setup. -->
+    <CustomAction Id="SetStartControl" Property="StartControlCmd"
+                  Value="&quot;[System64Folder]cmd.exe&quot; /c start &quot;&quot; &quot;[ProgramFiles64Folder]Seven Station Core\SevenStation.Control.exe&quot;" />
+    <CustomAction Id="StartControlCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>
       <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
@@ -69,7 +76,8 @@
       <Custom Action="RemoveRunnerTaskCmd" Before="RemoveFiles" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
       <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />
       <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
-      <Custom Action="StartControl" Before="InstallFinalize" Condition="NOT REMOVE" />
+      <Custom Action="SetStartControl" Before="StartControlCmd" Condition="NOT REMOVE" />
+      <Custom Action="StartControlCmd" Before="InstallFinalize" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
 
     <!-- Icon of the "Apps & features" entry -->
