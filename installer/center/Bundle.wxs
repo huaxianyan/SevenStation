@@ -18,9 +18,7 @@
           Theme="hyperlinkLicense"
           LogoFile="$(var.AssetsDir)/setup-logo.png"
           LicenseUrl="https://github.com/huaxianyan/SevenStation/blob/main/LICENSE"
-          SuppressOptionsUI="yes"
-          LaunchTarget="[ProgramFiles64Folder]Seven Station Core\SevenStation.Control.exe"
-          LaunchWorkingFolder="[ProgramFiles64Folder]Seven Station Core" />
+          SuppressOptionsUI="yes" />
     </BootstrapperApplication>
 
     <Chain>

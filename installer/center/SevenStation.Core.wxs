@@ -52,6 +52,16 @@
     <CustomAction Id="RemoveRunnerTaskCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
+    <!-- Launch Control when the install finishes: the installer stops whatever Control was running,
+         so leaving the user to hunt for the entry afterwards is the wrong ending. FileRef without
+         ExeCommand starts the file and returns at once (asyncNoWait only does anything on an
+         immediate action; on a deferred one Setup would wait for Control to exit and hang). Skipped
+         on uninstall for obvious reasons.
+         Burn's own LaunchTarget does not help here: the hyperlinkLicense theme's finish page has no
+         launch button, verified in its log (the variable resolves correctly to the real path). -->
+    <CustomAction Id="StartControl" FileRef="ControlExe" ExeCommand="" Execute="immediate"
+                  Impersonate="yes" Return="asyncNoWait" />
+
     <InstallExecuteSequence>
       <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
       <Custom Action="KillRunningOnInstallCmd" Before="InstallFiles" Condition="1" />
@@ -59,6 +69,7 @@
       <Custom Action="RemoveRunnerTaskCmd" Before="RemoveFiles" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
       <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />
       <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+      <Custom Action="StartControl" Before="InstallFinalize" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
 
     <!-- Icon of the "Apps & features" entry -->
@@ -127,13 +138,10 @@
 
     <ui:WixUI Id="WixUI_Minimal" />
 
-    <!-- Ticking the finish page starts Control: right after install you can read the address and token to set up other devices. -->
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="打开 Seven Station Control" />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
-    <CustomAction Id="LaunchControl" FileRef="ControlExe" ExeCommand="" Execute="immediate" Impersonate="yes" Return="asyncNoWait" />
-    <UI>
-      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchControl" Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
-    </UI>
+    <!-- The old launch hook lived on WixUI ExitDialog, which never appears: under Burn the MSI runs
+         with Visible="no" and its own wizard is not shown, so that checkbox could not fire. The
+         sequence action below replaces it; keeping both would start Control twice when the MSI is
+         installed directly. -->
 
     <Feature Id="Main" Title="Seven Station Core" Level="1" AllowAbsent="no">
       <ComponentRef Id="CoreExecutable" />
