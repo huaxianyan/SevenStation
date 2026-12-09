@@ -23,19 +23,29 @@
 
     <!-- Close a running client before upgrading, otherwise the exe is in use and replacement is
          skipped. taskkill rather than a close message: the WebView2 browser process holds the
-         cache directory, and /T collects it too. -->
-    <Property Id="KillRunningOnInstall"
-              Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.exe" />
-    <Property Id="KillRunningOnRemove"
-              Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.exe" />
-    <CustomAction Id="KillRunningOnInstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
-                  Execute="immediate" Return="ignore" />
-    <CustomAction Id="KillRunningOnRemove" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
-                  Execute="immediate" Return="ignore" />
+         cache directory, and /T collects it too.
+
+         Two-step form on purpose, same as the Core installer: a Property value is not expanded
+         where it is declared, so [System64Folder] stayed a literal string and CreateProcess
+         failed. Every install log up to 0.5.31 shows "returned actual error code 1603 but will be
+         translated to success due to continue marking", so the kill never actually ran and
+         installs only worked because the client happened to be closed. The assignment action
+         below writes the expanded command line into the property the deferred action reads. -->
+    <CustomAction Id="SetKillRunningOnInstall" Property="KillRunningOnInstallCmd"
+                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.exe" />
+    <CustomAction Id="KillRunningOnInstallCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <CustomAction Id="SetKillRunningOnRemove" Property="KillRunningOnRemoveCmd"
+                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /T /IM SevenStation.exe" />
+    <CustomAction Id="KillRunningOnRemoveCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
 
     <InstallExecuteSequence>
-      <Custom Action="KillRunningOnInstall" Before="InstallFiles" Condition="1" />
-      <Custom Action="KillRunningOnRemove" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
+      <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
+      <Custom Action="KillRunningOnInstallCmd" Before="InstallFiles" Condition="1" />
+      <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />
+      <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
     </InstallExecuteSequence>
 
     <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
