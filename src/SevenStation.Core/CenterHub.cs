@@ -64,6 +64,10 @@ public sealed class CenterHub
     };
 
     private readonly object _gate = new();
+
+    // Set once shutdown begins: clients keep retrying while the service stops, and one that slips
+    // past the sweep keeps Kestrel waiting for the whole ShutdownTimeout.
+    private bool _shuttingDown;
     private readonly Dictionary<string, Live> _live = new();
     private int _queueSeq;
 
@@ -95,10 +99,16 @@ public sealed class CenterHub
 
     public string ListenUrl { get; }
 
-    public void Join(CenterConnection connection)
+    public bool Join(CenterConnection connection)
     {
         lock (_gate)
         {
+            if (_shuttingDown)
+            {
+                connection.Abort();
+                return false;
+            }
+
             _clients.Add(connection);
         }
 
@@ -127,6 +137,8 @@ public sealed class CenterHub
         {
             _ = CheckUpdatesAsync(force: true);
         }
+
+        return true;
     }
 
     public void Leave(CenterConnection connection)
@@ -2938,16 +2950,36 @@ public sealed class CenterHub
         // Disconnect every client first: host shutdown waits for connections to finish, and a
         // connected client keeps the process alive, so the service sits in "stopping" and the
         // Control restart step times out (this is exactly how it used to hang).
-        CenterConnection[] clients;
+        // Close the door before sweeping: a client retrying during shutdown lands in _clients
+        // after the first snapshot, nothing aborts it, and Kestrel waits the full ShutdownTimeout.
+        // On 2026-12-09 one such connection held the host for 117 seconds; the exit then became an
+        // OperationCanceledException and SCM recorded a crash.
         lock (_gate)
         {
-            clients = _clients.ToArray();
-            _clients.Clear();
+            _shuttingDown = true;
         }
 
-        foreach (var client in clients)
+        for (var round = 0; round < 20; round += 1)
         {
-            client.Abort();
+            CenterConnection[] clients;
+            lock (_gate)
+            {
+                clients = _clients.ToArray();
+                _clients.Clear();
+            }
+
+            if (clients.Length == 0)
+            {
+                break;
+            }
+
+            foreach (var client in clients)
+            {
+                client.Abort();
+            }
+
+            // Let a reconnecting client reach the Join gate above instead of racing the next sweep.
+            await Task.Delay(25).ConfigureAwait(false);
         }
 
         Live[] entries;

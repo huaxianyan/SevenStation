@@ -27,7 +27,11 @@ public sealed class CenterConnection
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
-        _hub.Join(this);
+        if (!_hub.Join(this))
+        {
+            // The service is stopping: do not log this as a normal client.
+            return;
+        }
         Log.Write($"客户端连上 {Id}");
         try
         {
