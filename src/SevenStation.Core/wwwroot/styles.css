@@ -1482,6 +1482,22 @@ button { cursor: pointer; }
 
 .page-note.warn { color: color-mix(in oklab, #c8891a 80%, var(--text)); }
 
+/* 说明性细节（令牌存在哪、取值从哪来）放在图标后面，不占常驻的一行。图标本身要能被读屏念出来。 */
+.info-tip {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  color: var(--text-mute);
+  vertical-align: -1px;
+  cursor: help;
+}
+
+.info-tip svg {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
 .page-card {
   padding: 14px 16px;
   border: 1px solid var(--border);

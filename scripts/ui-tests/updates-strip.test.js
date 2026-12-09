@@ -100,7 +100,7 @@ window.__dispatch({
 });
 ok(Boolean(modelRow()), '卡片里有「模型目录」一行');
 ok(modelRow().textContent.includes('24 个'), '写着有几个模型：' + modelRow().textContent);
-ok(/小时前刷新/.test(modelRow().textContent), '写着上次什么时候取的：' + modelRow().textContent);
+ok(!/小时前|分钟前/.test(modelRow().textContent), '计数后面不再挂时间：' + modelRow().textContent);
 const refetch = [...fresh().querySelectorAll('button')].find((node) => node.textContent.includes('重取'));
 ok(Boolean(refetch), '有个重取模型的按钮');
 ok(refetch.disabled, '没有打开的对话时按钮按住（取清单要问 Pi）');
@@ -131,6 +131,6 @@ ok(Boolean(document.getElementById('runtimeCard')), '重取之后「运行时」
 const after = [...document.getElementById('runtimeCard').querySelectorAll('.kv-row')]
   .find((row) => row.querySelector('.kv-key').textContent === '模型目录');
 ok(after.textContent.includes('3 个'), '条数换成新的了：' + after.textContent);
-ok(after.textContent.includes('刚刚'), '时间也换了：' + after.textContent);
+ok(!/刚刚|小时前|分钟前/.test(after.textContent), '重取之后也不显示时间：' + after.textContent);
 
 done();

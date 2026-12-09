@@ -4731,11 +4731,7 @@ function makeInterruptToggle() {
   const label = document.createElement('span');
   label.className = 'kv-toggle-label';
   label.textContent = 'Ctrl+Enter 直接打断';
-  const note = document.createElement('span');
-  note.className = 'kv-toggle-note';
-  note.textContent = '关掉时只有停止键能停';
   left.appendChild(label);
-  left.appendChild(note);
 
   const toggle = document.createElement('button');
   toggle.className = 'switch' + (prefs.interrupt ? ' is-on' : '');
@@ -4986,7 +4982,7 @@ function renderAppearanceCard() {
  * localStorage only, never in Core settings.
  */
 function renderFontCard() {
-  const card = makePageCard('字体大小', '只影响这台设备上的显示，不写进 Seven Station Core 的设置。');
+  const card = makePageCard('字体大小');
 
   const block = document.createElement('div');
   block.className = 'appearance-block';
@@ -5121,15 +5117,31 @@ function renderClientCenterCard() {
  * Access token. For web access (phone browser, another computer) this is the only way in;
  * the desktop client can use it too, but it also has its own address setting.
  */
+/** Where the token lives is a storage detail, not a decision: it belongs behind an info icon. */
+function makeTokenTip() {
+  const tip = document.createElement('span');
+  tip.className = 'info-tip';
+  tip.title = '存在这台设备的浏览器里，不会传到别处';
+  tip.setAttribute('role', 'img');
+  tip.setAttribute('aria-label', '令牌存放在这台设备的浏览器里');
+  tip.innerHTML =
+    '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+    + '<circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.3" />'
+    + '<path d="M8 7.2v3.4M8 5.3v.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />'
+    + '</svg>';
+  return tip;
+}
+
 function renderTokenCard() {
   const card = makePageCard('访问令牌');
 
   const current = document.createElement('p');
   current.className = 'page-note';
   current.textContent = transport.token
-    ? '当前：' + transport.token.slice(0, 8) + '…（存在这台设备的浏览器里，不会传到别处）'
+    ? '当前：' + transport.token.slice(0, 8) + '…'
     : '还没有令牌，填了才能连上。令牌在 Seven Station Core 那台机器的 %ProgramData%\SevenStation.Core\token.txt，'
       + '或者在 Control 里点「添加设备」生成一个给这台设备专用的。';
+  if (transport.token) current.appendChild(makeTokenTip());
   card.appendChild(current);
 
   const row = document.createElement('div');
@@ -5396,16 +5408,14 @@ function renderRuntimeCard() {
   if (data && packages.length) {
     const text = stale.length
       ? `${packages.length} 个，${stale.length} 个可更新`
-      : `${packages.length} 个，都是最新`;
+      : `${packages.length} 个`;
     addRow('扩展', [text], stale.length > 0);
   }
 
   const models = data && data.models;
   if (models) {
     const count = app.modelsAt && modelEntries().length ? modelEntries().length : models.count;
-    const stamp = app.modelsAt || (models.cachedAt ? Date.parse(models.cachedAt) : 0);
-    const when = stamp ? relativeTime(stamp) + '刷新' : '';
-    addRow('模型目录', [count > 0 ? `${count} 个${when ? ' · ' + when : ''}` : '还没取过']);
+    addRow('模型目录', [count > 0 ? `${count} 个` : '还没取过']);
   } else {
     addRow('模型目录', ['交给 Pi 取，取过一次就缓存 24 小时']);
   }
