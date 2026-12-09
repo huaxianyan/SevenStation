@@ -33,6 +33,9 @@
     <Content Include="Agents\pi-guidance.md" CopyToOutputDirectory="PreserveNewest" />
     <!-- 每轮注入界面纪律 + 改写相对路径的 Pi 扩展，由 Core 用 -e 加载。 -->
     <Content Include="Agents\sevenstation-guard.js" CopyToOutputDirectory="PreserveNewest" />
+    <!-- 让一个对话把活交给另一个对话的 Pi 扩展，同样由 Core 用 -e 加载。 -->
+    <Content Include="Agents\sevenstation-delegate.js" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Agents\sevenstation-delegate-core.js" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -72,18 +72,27 @@ internal static class PiHost
 
         // Per-turn UI discipline (Chinese, absolute paths, Windows pitfalls) and body path rewriting.
         // -e points straight at the install directory, nothing is written into ~/.pi/agent/extensions.
-        var guard = Path.Combine(AppContext.BaseDirectory, "Agents", "sevenstation-guard.js");
-        try
+        // Two extensions, both loaded straight from the install directory: the discipline one, and the
+        // one that lets a conversation hand work to another conversation.
+        foreach (var (file, label) in new[]
+                 {
+                     ("sevenstation-guard.js", "界面纪律"),
+                     ("sevenstation-delegate.js", "对话委派"),
+                 })
         {
-            if (File.Exists(guard) && PiLocator.SupportsExtensionFlag)
+            var extension = Path.Combine(AppContext.BaseDirectory, "Agents", file);
+            try
             {
-                arguments.Add("-e");
-                arguments.Add(guard);
+                if (File.Exists(extension) && PiLocator.SupportsExtensionFlag)
+                {
+                    arguments.Add("-e");
+                    arguments.Add(extension);
+                }
             }
-        }
-        catch (Exception error)
-        {
-            Log.Write("加载界面纪律扩展失败：" + error.Message, error);
+            catch (Exception error)
+            {
+                Log.Write($"加载{label}扩展失败：" + error.Message, error);
+            }
         }
 
         // The UI makes paths and URLs in replies clickable; how to write them so they are

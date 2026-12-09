@@ -61,6 +61,14 @@ var settings = CoreSettings.LoadOrInitialize(ProductPaths.CoreSettingsFile);
 var listen = Environment.GetEnvironmentVariable("SEVENSTATION_LISTEN") ?? settings.Listen;
 var token = TokenStore.Resolve();
 
+// Handed to every Pi child so the delegate extension can talk back to this Core. Without it the
+// extension cannot tell which Core or which token to use, and a conversation could not ask another
+// conversation to do something.
+// Bind address may be any interface (+ / * / 0.0.0.0); the child always reaches it on loopback.
+var corePort = listen.Split(':').LastOrDefault() is { Length: > 0 } value ? value : "8787";
+Environment.SetEnvironmentVariable("SEVENSTATION_CORE_URL", "http://127.0.0.1:" + corePort);
+Environment.SetEnvironmentVariable("SEVENSTATION_CORE_TOKEN", token);
+
 // Static pages always follow the exe: wwwroot is found no matter which directory it starts from.
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
