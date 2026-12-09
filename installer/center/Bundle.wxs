@@ -14,16 +14,17 @@
           AboutUrl="https://github.com/huaxianyan/SevenStation">
 
     <BootstrapperApplication>
-      <bal:WixStandardBootstrapperApplication
-          Theme="hyperlinkLicense"
-          LogoFile="$(var.AssetsDir)/setup-logo.png"
-          LicenseUrl="https://github.com/huaxianyan/SevenStation/blob/main/LICENSE"
-          SuppressOptionsUI="yes" />
+      <!-- Theme="none": Burn itself draws nothing and hands the whole install to the MSI wizard.
+           That is the only way to get a "launch when finished" checkbox: WixStdBA's LaunchTarget
+           runs the target silently from the success page and never renders a button, and its themes
+           cannot add controls. The MSI's WixUI ExitDialog is where WIXUI_EXITDIALOGOPTIONALCHECKBOX
+           lives, so the MSI has to own the UI for it to exist. Cost: the install looks like an MSI
+           wizard instead of the Burn-branded one. -->
+      <bal:WixStandardBootstrapperApplication Theme="none" />
     </BootstrapperApplication>
 
     <Chain>
-      <!-- The inner UI is left to the shell: the MSI own wizard is not shown under Burn. -->
-      <MsiPackage SourceFile="$(var.MsiPath)" Visible="no" Vital="yes" />
+      <MsiPackage SourceFile="$(var.MsiPath)" Visible="yes" Vital="yes" />
     </Chain>
   </Bundle>
 </Wix>

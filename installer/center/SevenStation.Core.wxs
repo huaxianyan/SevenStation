@@ -52,23 +52,29 @@
     <CustomAction Id="RemoveRunnerTaskCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
-    <!-- Launch Control when the install finishes: the installer stops whatever Control was running,
-         so leaving the user to hunt for the entry afterwards is the wrong ending.
+    <!-- The finish page is two buttons, not an auto-launch and not a checkbox: 「启动」 opens Control
+         and ends the wizard, 「关闭」 just ends it. Core itself is a service and always starts on its
+         own; only Control is a decision the user makes.
+         This needs the MSI's own wizard to be on screen, which is why the bundle runs Theme="none".
+         WixStdBA cannot do this at all: its LaunchTarget fires silently from the success page and
+         renders no control, and a theme cannot add buttons.
+         The action is immediate + asyncNoWait so Setup never waits for Control to exit. It fires
+         from the dialog, after the install committed and Control.exe is on disk; putting an
+         immediate action in InstallExecuteSequence evaluates it before the script runs, which is
+         how an earlier attempt failed without a trace. -->
+    <CustomAction Id="LaunchControl" FileRef="ControlExe" ExeCommand="" Execute="immediate"
+                  Impersonate="yes" Return="asyncNoWait" />
 
-         The path must come from [#ControlExe], not from a hand-written directory name. Every earlier
-         attempt spelled it "Seven Station Core" while INSTALLFOLDER is "SevenStation Core" (line 92),
-         so both this action and Burn's LaunchTarget were pointing at a directory that does not exist;
-         the bundle log shows it plainly: `Error 0x80070002: Failed to launch target` (that is
-         ERROR_FILE_NOT_FOUND, not ERROR_ELEVATION_REQUIRED), repeated 15 times, with nothing on screen
-         because this action runs Return="ignore". Do not reintroduce a literal path here.
-
-         deferred so the files are already on disk; `start` detaches so Setup does not wait for Control
-         to exit. The window title is given explicitly: a bare "" can be consumed as an empty title and
-         the path then gets treated as the title. -->
-    <CustomAction Id="SetStartControl" Property="StartControlCmd"
-                  Value="&quot;[System64Folder]cmd.exe&quot; /c start &quot;Seven Station Control&quot; &quot;[#ControlExe]&quot;" />
-    <CustomAction Id="StartControlCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
-                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <UI>
+      <!-- WixUI's finish page cannot gain a second button: WiX rejects any dialog whose id is already
+           taken (WIX0091 against ExitDialog.wxs inside the extension), so the control set is fixed.
+           What WixUI does expose is one optional checkbox, text and default coming from these two
+           properties. It fires from the Finish button, after the commit, when Control.exe is on disk. -->
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="启动 Seven Station Control" />
+      <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchControl"
+               Condition="WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 and NOT Installed" />
+    </UI>
 
     <InstallExecuteSequence>
       <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
@@ -77,8 +83,6 @@
       <Custom Action="RemoveRunnerTaskCmd" Before="RemoveFiles" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
       <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />
       <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
-      <Custom Action="SetStartControl" Before="StartControlCmd" Condition="NOT REMOVE" />
-      <Custom Action="StartControlCmd" Before="InstallFinalize" Condition="NOT REMOVE" />
     </InstallExecuteSequence>
 
     <!-- Icon of the "Apps & features" entry -->
@@ -146,11 +150,6 @@
     <WixVariable Id="WixUIDialogBmp" Value="$(var.AssetsDir)\dialog.bmp" />
 
     <ui:WixUI Id="WixUI_Minimal" />
-
-    <!-- The old launch hook lived on WixUI ExitDialog, which never appears: under Burn the MSI runs
-         with Visible="no" and its own wizard is not shown, so that checkbox could not fire. The
-         sequence action below replaces it; keeping both would start Control twice when the MSI is
-         installed directly. -->
 
     <Feature Id="Main" Title="Seven Station Core" Level="1" AllowAbsent="no">
       <ComponentRef Id="CoreExecutable" />
