@@ -138,7 +138,7 @@ export function lastAnswer(messages) {
   return "";
 }
 
-async function delegate({ coreUrl, token, conversation, message, timeoutMs, onUpdate }) {
+async function delegate({ coreUrl, token, conversation, message, timeoutMs, onUpdate, from }) {
   const core = await connect(coreUrl, token);
   try {
     core.send({ type: "list_conversations" });
@@ -172,7 +172,12 @@ async function delegate({ coreUrl, token, conversation, message, timeoutMs, onUp
       "「" + target.title + "」做完",
     );
 
-    core.send({ type: "prompt", key: target.id, message });
+    // Tell the other side it is running on someone else's behalf: it should do the work itself and
+    // not hand it on. Core also refuses a second hop, this is what the model actually reads.
+    const body =
+      "【跨对话委派】另一个对话把这件事交给了你。你自己做完，不要再用 sevenstation_delegate 转给别人。\n\n" +
+      message;
+    core.send({ type: "prompt", key: target.id, message: body, delegated: true, from });
     await settled;
 
     core.send({ type: "refresh_state", key: target.id });

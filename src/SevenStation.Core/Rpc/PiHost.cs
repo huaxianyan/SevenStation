@@ -26,9 +26,9 @@ internal static class PiHost
         Process.GetCurrentProcess().SessionId == 0 ||
         string.Equals(Environment.UserName, "SYSTEM", StringComparison.OrdinalIgnoreCase);
 
-    public static IPiTransport Open(string workingDirectory, string? sessionPath)
+    public static IPiTransport Open(string workingDirectory, string? sessionPath, string? conversationId = null)
     {
-        var command = Compose(sessionPath);
+        var command = Compose(sessionPath, conversationId);
         var viaRunner = Environment.GetEnvironmentVariable("SEVENSTATION_PI_TRANSPORT")?.Trim().ToLowerInvariant() switch
         {
             "process" => false,
@@ -66,7 +66,7 @@ internal static class PiHost
     }
 
     /// <summary>node + launcher script + UI guide + resumed session. All resolution rules live in <see cref="PiLocator"/>.</summary>
-    private static PiCommand Compose(string? sessionPath)
+    private static PiCommand Compose(string? sessionPath, string? conversationId)
     {
         var arguments = new List<string> { PiLocator.LauncherPath, "--mode", "rpc" };
 
@@ -122,6 +122,14 @@ internal static class PiHost
         // user session (directly or through the proxy), so the environment is already the user own.
         // The old override patched Session 0 and now points the config at the wrong place.
         var environment = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // The delegate extension needs to say which conversation it speaks for, so Core can refuse a
+        // delegated conversation that tries to delegate again. Stable per conversation, so it can be
+        // set once when the process starts.
+        if (!string.IsNullOrEmpty(conversationId))
+        {
+            environment["SEVENSTATION_CONVERSATION_ID"] = conversationId;
+        }
 
         return new PiCommand(PiLocator.ResolveNode(), arguments, environment);
     }

@@ -44,7 +44,7 @@ public sealed class PiSession : IAsyncDisposable
         SessionPath = sessionPath;
     }
 
-    public static PiSession Start(string workingDirectory, string? sessionPath)
+    public static PiSession Start(string workingDirectory, string? sessionPath, string? conversationId = null)
     {
         PiLocator.EnsureInstalled();
         if (!Directory.Exists(workingDirectory))
@@ -53,7 +53,7 @@ public sealed class PiSession : IAsyncDisposable
         }
 
         // PiHost decides who starts this process: Core itself (user session) or the execution proxy (Core running as a service in Session 0).
-        var transport = PiHost.Open(workingDirectory, sessionPath);
+        var transport = PiHost.Open(workingDirectory, sessionPath, conversationId);
         var session = new PiSession(transport, workingDirectory, sessionPath);
         session.ReadStdout();
         session.ReadStderr();

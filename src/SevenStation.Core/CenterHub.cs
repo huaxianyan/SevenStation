@@ -31,6 +31,14 @@ public sealed class CenterHub
         /// <summary>Model and thinking level already pushed to this subprocess. A new subprocess uses its own config, so skipping the push makes the two disagree.</summary>
         public bool SettingsApplied { get; set; }
 
+        /// <summary>
+        /// This turn was handed over by another conversation. Delegation does not chain: a delegated
+        /// conversation doing the work itself is the point, and a second hop would let two
+        /// conversations wait on each other. Cleared when the turn settles, so the user can hand the
+        /// same conversation work again later.
+        /// </summary>
+        public bool Delegated { get; set; }
+
         /// <summary>When a Pi event last arrived. While Pi is stuck in a tool it never moves, so the UI can only show elapsed seconds.</summary>
         public DateTimeOffset LastEventAt { get; set; } = DateTimeOffset.UtcNow;
 
@@ -1902,7 +1910,7 @@ public sealed class CenterHub
             resume = null;
         }
 
-        var session = PiSession.Start(conversation.Cwd, resume);
+        var session = PiSession.Start(conversation.Cwd, resume, conversation.Id);
         var live = new Live
         {
             Conversation = conversation,
@@ -1941,6 +1949,8 @@ public sealed class CenterHub
             }
             else if (name == "agent_settled")
             {
+                // The delegated turn is over: from now on this conversation may delegate again.
+                live.Delegated = false;
                 SetStreaming(live, false);
                 _ = PersistTurnAsync(live);
 
@@ -2254,12 +2264,42 @@ public sealed class CenterHub
         return EnsureLive(live.Conversation);
     }
 
+    private bool IsDelegated(string id)
+    {
+        lock (_gate)
+        {
+            return _live.TryGetValue(id, out var live) && live.Delegated;
+        }
+    }
+
     private async Task PromptAsync(string id, JsonObject message, CenterConnection sender)
     {
         var conversation = RequireConversation(id);
         var live = EnsureLive(conversation);
+
+        var delegated = false;
+
+        // Delegation arrives as a normal prompt with two extra fields. Refuse a second hop: the
+        // conversation that was handed the work must do it, otherwise two conversations can end up
+        // waiting on each other with no way to tell from the UI.
+        if (message["delegated"]?.GetValue<bool>() == true)
+        {
+            var origin = message["from"]?.GetValue<string>();
+            if (!string.IsNullOrEmpty(origin) && IsDelegated(origin))
+            {
+                var refused = "这个对话是被委派的，不能再把活转给别的对话。";
+                Log.Write($"拒绝二次委派：{origin} -> {id}");
+                sender.Send(new JsonObject { ["type"] = "error", ["key"] = id, ["message"] = refused });
+                return;
+            }
+            delegated = true;
+        }
+
         if (!live.Streaming) live = await RollForwardPiVersionAsync(live);
         await ApplyStoredSettingsAsync(live);
+        // Set after the roll-forward: that can hand back a different Live, and the flag has to end
+        // up on the one that stays in _live.
+        if (delegated) live.Delegated = true;
 
         // Input typed while working is no longer handed straight to Pi: its queue can only be
         // cleared wholesale, and single entries cannot be edited. Core holds it and delivers it
