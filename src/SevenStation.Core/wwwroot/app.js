@@ -2910,7 +2910,10 @@ const RECENT_LIMIT = 7;
 
 function modelEntries() {
   const session = current();
-  return (session && session.models && session.models.models) || [];
+  const entries = (session && session.models && session.models.models) || [];
+  // Pi 1.9 给模型加了 rank：同 provider 内越小越靠前，用来把次等条目压下去（llama.cpp 的缓存副本、
+  // preset 的 draft）。没给 rank 的一律按 0，所以旧版 Pi 与手写 models.json 的顺序不受影响。
+  return entries.slice().sort((a, b) => (a.rank || 0) - (b.rank || 0));
 }
 
 function routeOf(entry) {
@@ -2937,6 +2940,9 @@ function formatContext(size) {
 
 function modelMeta(entry) {
   const parts = [];
+  // label 是 Pi 1.9 的短注记（preset / models-dir / hf cache / draft for <preset>），
+  // 说明这个条目在列表里的身份，放在副行最前面。
+  if (entry.label) parts.push(entry.label);
   const context = formatContext(entry.contextWindow);
   if (context) parts.push(context);
   if ((entry.input || []).includes('image')) parts.push('看图');
@@ -3049,7 +3055,8 @@ function visibleModels() {
   const query = modelState.query.trim().toLowerCase();
   if (query) {
     return entries.filter((entry) => {
-      const hay = ((entry.provider || '') + ' ' + entry.id + ' ' + (entry.name || '')).toLowerCase();
+      const hay = ((entry.provider || '') + ' ' + entry.id + ' ' + (entry.name || '') + ' ' +
+        (entry.label || '')).toLowerCase();
       return hay.includes(query);
     });
   }
