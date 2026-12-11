@@ -2233,7 +2233,7 @@ public sealed class CenterHub
 
         if (entries.Length > 0)
         {
-            Log.Write($"重起 {entries.Length} 个空闲会话的子进程以重读模型清单");
+            Log.Write($"关闭 {entries.Length} 个空闲会话的子进程，下次发言时重新起");
         }
     }
 
@@ -2496,19 +2496,19 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// Make conversations re-read agents / skills / prompts / extensions. Pi RPC has no reload
-    /// command; only the extension context has <c>ctx.reload()</c>, so the guard extension we
-    /// inject registers a <c>/reload</c> command and this triggers it with a prompt.
+    /// Make conversations pick up the agents / skills / prompts / extensions currently on disk.
     ///
-    /// Every idle conversation with a live subprocess is reloaded, not just the one whose menu was
-    /// clicked. The point of the button is "the AGENTS.md / skill / extension I just wrote should
-    /// take effect now", and a Pi subprocess holds its context files from startup: reloading one
-    /// conversation leaves every other open conversation answering from the old prompt, which reads
-    /// as "the refresh button does nothing". Conversations without a subprocess need nothing — the
-    /// next one starts by reading the files on disk.
+    /// This closes the idle Pi subprocesses instead of sending an in-process reload. Pi does have
+    /// one (an extension command calling <c>ctx.reload()</c>, no RPC equivalent) and it does rebuild
+    /// the system prompt when resumed sessions are used, which was measured. Two reasons it is still
+    /// the wrong tool here: it throws outright unless the conversation is idle at that exact moment,
+    /// and whether the new prompt reaches the next request depends on internal rebuild paths that
+    /// differ between a fresh session and a resumed one. A subprocess that starts by reading the
+    /// files is deterministic, and it is the same mechanism used for rolling a Pi upgrade forward:
+    /// the session file is resumed, so this is not a new conversation and history stays.
     ///
-    /// Busy conversations are skipped rather than aborted: Pi throws on reload while streaming or
-    /// compacting, and killing a running turn to pick up a prompt tweak is a worse trade.
+    /// Busy conversations are left running. Their next turn still answers from the prompt they
+    /// started with, so the notice says how many were skipped.
     /// </summary>
     private async Task ReloadSessionsAsync(string id, CenterConnection sender)
     {
@@ -2516,55 +2516,33 @@ public sealed class CenterHub
         RequireConversation(id);
 
         Live[] idle;
-        Live[] busy;
+        int busy;
         lock (_gate)
         {
             idle = _live.Values.Where(entry => !entry.Streaming).ToArray();
-            busy = _live.Values.Where(entry => entry.Streaming).ToArray();
+            busy = _live.Values.Count(entry => entry.Streaming);
         }
 
-        var reloaded = 0;
-        var failed = 0;
-        var lastError = string.Empty;
-        foreach (var entry in idle)
-        {
-            try
-            {
-                // Wait on the prompt command's own response: the guard command answers it without
-                // running the agent, so /reload is neither stored as a user message nor counts as a turn.
-                await entry.Session.SendAsync(
-                    new JsonObject { ["type"] = "prompt", ["message"] = "/reload" },
-                    TimeSpan.FromSeconds(30));
-                reloaded++;
-            }
-            catch (Exception error)
-            {
-                failed++;
-                lastError = error.Message;
-                Log.Write($"对话 {entry.Conversation.Id} 重新加载失败：{error.Message}");
-            }
-        }
+        await RestartIdleSessionsAsync(id);
 
-        // The slash-command list (Pi commands and skill:xxx) is cached per cwd; after Pi re-reads,
-        // this cache must go or the menu keeps offering the old skills.
+        // The slash-command list (Pi commands and skill:xxx) is cached per cwd; the new subprocess
+        // re-reads it, so the cached copy would keep offering the old skills.
         foreach (var cwd in idle.Select(entry => entry.Conversation.Cwd).Distinct())
         {
             _store.SetSetting("commands:" + cwd.ToLowerInvariant(), string.Empty);
         }
 
-        Log.Write($"重新加载完成：{reloaded} 个对话，跳过 {busy.Length} 个工作中的，失败 {failed} 个");
+        Log.Write($"重新加载：关闭了 {idle.Length} 个空闲对话的子进程，下次发言时重读 agents / skills / prompts / 扩展；跳过 {busy} 个工作中的");
 
-        var text = reloaded == 0
+        var text = idle.Length == 0
             ? "没有空闲的对话需要重新加载"
-            : reloaded + " 个对话已重新加载 agents、skills、prompts 和扩展";
-        if (busy.Length > 0) text += $"；{busy.Length} 个正在工作，结束后再点一次";
-        if (failed > 0) text += $"；{failed} 个失败：" + lastError;
+            : idle.Length + " 个对话已重新读取 agents、skills、prompts 和扩展，下次发言生效";
+        if (busy > 0) text += $"；{busy} 个正在工作，等它结束再点一次";
 
         sender.Send(new JsonObject
         {
             ["type"] = "notice",
-            ["key"] = reloaded > 0 || failed > 0 ? (string?)null : id,
-            ["kind"] = failed > 0 ? "warning" : "success",
+            ["kind"] = "success",
             ["text"] = text + "。",
         });
     }
