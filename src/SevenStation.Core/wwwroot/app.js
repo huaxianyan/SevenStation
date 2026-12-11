@@ -7052,9 +7052,11 @@ function showSessionMenu(x, y, conversation) {
   };
 
   const entry = app.byKey.get(conversation.id);
+  // Reloads every idle conversation, not only this one: one Pi subprocess per conversation means
+  // a conversation that was not reloaded keeps answering from the AGENTS.md it read at startup.
   addItem('刷新', () => {
     send({ type: 'reload_session', key: conversation.id });
-    if (entry) toast('正在让「' + (conversation.title || '新对话') + '」重新加载…', 'info');
+    toast('正在让空闲对话重新加载 agents、skills 与扩展…', 'info');
   });
   addItem('重命名对话', () => {
     const session = entry || current();

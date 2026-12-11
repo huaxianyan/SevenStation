@@ -241,7 +241,7 @@ public sealed class CenterHub
                     break;
 
                 case "reload_session":
-                    await ReloadSessionAsync(Require(key, "对话标识"), sender);
+                    await ReloadSessionsAsync(Require(key, "对话标识"), sender);
                     break;
 
                 case "set_model":
@@ -2496,56 +2496,77 @@ public sealed class CenterHub
     }
 
     /// <summary>
-    /// Make one conversation re-read agents / skills / prompts / extensions. Pi RPC has no
-    /// reload command; only the extension context has <c>ctx.reload()</c>, so the guard
-    /// extension we inject registers a <c>/reload</c> command and this triggers it with a
-    /// prompt. Running conversations are left alone: reloading mid-turn tears down the
-    /// extension runtime of that turn.
+    /// Make conversations re-read agents / skills / prompts / extensions. Pi RPC has no reload
+    /// command; only the extension context has <c>ctx.reload()</c>, so the guard extension we
+    /// inject registers a <c>/reload</c> command and this triggers it with a prompt.
+    ///
+    /// Every idle conversation with a live subprocess is reloaded, not just the one whose menu was
+    /// clicked. The point of the button is "the AGENTS.md / skill / extension I just wrote should
+    /// take effect now", and a Pi subprocess holds its context files from startup: reloading one
+    /// conversation leaves every other open conversation answering from the old prompt, which reads
+    /// as "the refresh button does nothing". Conversations without a subprocess need nothing — the
+    /// next one starts by reading the files on disk.
+    ///
+    /// Busy conversations are skipped rather than aborted: Pi throws on reload while streaming or
+    /// compacting, and killing a running turn to pick up a prompt tweak is a worse trade.
     /// </summary>
-    private async Task ReloadSessionAsync(string id, CenterConnection sender)
+    private async Task ReloadSessionsAsync(string id, CenterConnection sender)
     {
-        var live = EnsureLive(RequireConversation(id));
-        if (live.Streaming)
+        // Touch the conversation so an unknown id still errors out the same way as other commands.
+        RequireConversation(id);
+
+        Live[] idle;
+        Live[] busy;
+        lock (_gate)
         {
-            sender.Send(new JsonObject
-            {
-                ["type"] = "notice",
-                ["kind"] = "info",
-                ["text"] = "这个对话还在工作，等它结束再重新加载。",
-            });
-            return;
+            idle = _live.Values.Where(entry => !entry.Streaming).ToArray();
+            busy = _live.Values.Where(entry => entry.Streaming).ToArray();
         }
 
-        try
+        var reloaded = 0;
+        var failed = 0;
+        var lastError = string.Empty;
+        foreach (var entry in idle)
         {
-            // Wait on the response of the prompt command itself: no agent_start / message_end
-            // arrive, so /reload is neither stored as a user message nor starts a "working" turn.
-            await live.Session.SendAsync(
-                new JsonObject { ["type"] = "prompt", ["message"] = "/reload" },
-                TimeSpan.FromSeconds(30));
-            // The command list is cached per cwd (Pi / commands and skill:xxx live in it); after Pi
-            // re-reads, this cache must be dropped or the slash menu keeps the old list.
-            var conversation = RequireConversation(id);
-            _store.SetSetting("commands:" + conversation.Cwd.ToLowerInvariant(), string.Empty);
-            Log.Write($"对话 {id} 重新加载了 agents / skills / prompts / 扩展");
-            sender.Send(new JsonObject
+            try
             {
-                ["type"] = "notice",
-                ["key"] = id,
-                ["kind"] = "success",
-                ["text"] = "这个对话的 agents、skills、prompts 和扩展已经重新加载。",
-            });
+                // Wait on the prompt command's own response: the guard command answers it without
+                // running the agent, so /reload is neither stored as a user message nor counts as a turn.
+                await entry.Session.SendAsync(
+                    new JsonObject { ["type"] = "prompt", ["message"] = "/reload" },
+                    TimeSpan.FromSeconds(30));
+                reloaded++;
+            }
+            catch (Exception error)
+            {
+                failed++;
+                lastError = error.Message;
+                Log.Write($"对话 {entry.Conversation.Id} 重新加载失败：{error.Message}");
+            }
         }
-        catch (Exception error)
+
+        // The slash-command list (Pi commands and skill:xxx) is cached per cwd; after Pi re-reads,
+        // this cache must go or the menu keeps offering the old skills.
+        foreach (var cwd in idle.Select(entry => entry.Conversation.Cwd).Distinct())
         {
-            Log.Write($"对话 {id} 重新加载失败：{error.Message}");
-            sender.Send(new JsonObject
-            {
-                ["type"] = "notice",
-                ["kind"] = "warning",
-                ["text"] = "重新加载没成功：" + error.Message,
-            });
+            _store.SetSetting("commands:" + cwd.ToLowerInvariant(), string.Empty);
         }
+
+        Log.Write($"重新加载完成：{reloaded} 个对话，跳过 {busy.Length} 个工作中的，失败 {failed} 个");
+
+        var text = reloaded == 0
+            ? "没有空闲的对话需要重新加载"
+            : reloaded + " 个对话已重新加载 agents、skills、prompts 和扩展";
+        if (busy.Length > 0) text += $"；{busy.Length} 个正在工作，结束后再点一次";
+        if (failed > 0) text += $"；{failed} 个失败：" + lastError;
+
+        sender.Send(new JsonObject
+        {
+            ["type"] = "notice",
+            ["key"] = reloaded > 0 || failed > 0 ? (string?)null : id,
+            ["kind"] = failed > 0 ? "warning" : "success",
+            ["text"] = text + "。",
+        });
     }
 
     private async Task SimpleAsync(string id, string command, TimeSpan? timeout = null)
