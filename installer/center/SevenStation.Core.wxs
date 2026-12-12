@@ -112,13 +112,19 @@
       <File Id="ControlExe" Source="$(var.ControlExe)" Name="SevenStation.Control.exe" KeyPath="yes" />
     </Component>
 
-    <!-- Start menu: open the Core page (with token), open the config, start Control. -->
+    <!-- Start menu: open the Core page (with token) and open Control.
+         The "配置" entry that opened settings.json in notepad is gone: everything in that file
+         Control can change, and hand-editing JSON is not something to offer next to the product
+         name. Two entries remain, both things a user actually does.
+         Both point at a .cmd or an exe whose own icon is right, except the .cmd: without Icon a
+         shortcut to a batch file falls back to cmd.exe's black window. AppIcon is the same ico the
+         product registers under ARPPRODUCTICON. -->
     <Component Id="StartMenuShortcuts" Directory="ProgramMenuFolder" Guid="892982fe-e529-4982-82cb-454e868408ea">
       <File Id="OpenCenterCmd" Source="payload\open-page.cmd" />
-      <File Id="OpenSettingsCmd" Source="payload\open-settings.cmd" />
-      <Shortcut Id="ShortcutOpenCenter" Name="Seven Station Core 页面" Target="[#OpenCenterCmd]" WorkingDirectory="INSTALLFOLDER" />
-      <Shortcut Id="ShortcutOpenSettings" Name="Seven Station Core 配置" Target="[#OpenSettingsCmd]" WorkingDirectory="INSTALLFOLDER" />
-      <Shortcut Id="ShortcutControl" Name="Seven Station Control" Target="[#ControlExe]" WorkingDirectory="INSTALLFOLDER" />
+      <Shortcut Id="ShortcutOpenCenter" Name="Seven Station Core 页面" Target="[#OpenCenterCmd]" WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon" IconIndex="0" />
+      <Shortcut Id="ShortcutControl" Name="Seven Station Control" Target="[#ControlExe]" WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon" IconIndex="0" />
       <RemoveFolder Id="RemoveShortcuts" On="uninstall" />
     </Component>
 
