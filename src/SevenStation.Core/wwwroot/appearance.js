@@ -56,6 +56,8 @@ const appearance = {
    * false and the stylesheet's own blue applies. */
   dynamicColor: false,
   colors: null,
+  /* What Enter does in the composer: "send" on keyboards with Shift, "newline" on phones where there is no Shift to hold. */
+  enterKey: 'send',
 };
 
 /**
@@ -68,6 +70,7 @@ function adoptAppearance(raw) {
   if (PALETTES.some((entry) => entry.id === raw.palette)) appearance.palette = raw.palette;
   if (BUBBLE_TONES.some((entry) => entry.id === raw.bubble)) appearance.bubble = raw.bubble;
   if (typeof raw.dynamicColor === 'boolean') appearance.dynamicColor = raw.dynamicColor;
+  if (raw.enterKey === 'send' || raw.enterKey === 'newline') appearance.enterKey = raw.enterKey;
   appearance.colors = sanitizeColors(raw.colors);
   const fonts = raw.fonts || {};
   for (const region of FONT_REGIONS) {
@@ -94,6 +97,7 @@ function saveAppearance() {
     localStorage.setItem('sevenstation.palette', appearance.palette);
     localStorage.setItem('sevenstation.bubble', appearance.bubble);
     localStorage.setItem('sevenstation.fonts', JSON.stringify(appearance.fonts));
+    localStorage.setItem('sevenstation.enterKey', appearance.enterKey);
   } catch {
     /* Storage unavailable: applies to this session only. */
   }
@@ -120,6 +124,7 @@ function saveAppearance() {
       palette: localStorage.getItem('sevenstation.palette'),
       bubble: localStorage.getItem('sevenstation.bubble'),
       fonts: JSON.parse(localStorage.getItem('sevenstation.fonts') || '{}'),
+      enterKey: localStorage.getItem('sevenstation.enterKey') || 'send',
     });
   } catch {
     /* Storage unavailable: fall back to follow-system, paper, follow-theme. */
@@ -169,6 +174,7 @@ function setAppearance(patch) {
   if (patch.palette) appearance.palette = patch.palette;
   if (patch.bubble) appearance.bubble = patch.bubble;
   if (typeof patch.dynamicColor === 'boolean') appearance.dynamicColor = patch.dynamicColor;
+  if (patch.enterKey === 'send' || patch.enterKey === 'newline') appearance.enterKey = patch.enterKey;
   if ('colors' in patch) appearance.colors = sanitizeColors(patch.colors);
   if (patch.fonts) {
     for (const region of FONT_REGIONS) {

@@ -16,6 +16,7 @@ data class Appearance(
     val fontWork: String = "m",
     val fontUi: String = "m",
     val dynamicColor: Boolean = true,
+    val enterKey: String = "send",
 ) {
     /**
      * Same shape appearance.js reads, so the page can adopt it without translation. [colors] only
@@ -26,6 +27,7 @@ data class Appearance(
         put("palette", palette)
         put("bubble", bubble)
         put("dynamicColor", dynamicColor)
+        put("enterKey", enterKey)
         if (colors != null) put("colors", JSONObject(colors.toMap()))
         put("fonts", JSONObject().apply {
             put("body", fontBody)
@@ -48,6 +50,7 @@ class AppearanceStore(context: Context) {
             fontWork = prefs.getString(KEY_FONT_WORK, null) ?: "m",
             fontUi = prefs.getString(KEY_FONT_UI, null) ?: "m",
             dynamicColor = prefs.getBoolean(KEY_DYNAMIC, true),
+            enterKey = prefs.getString(KEY_ENTER, null) ?: "send",
         )
         set(value) {
             prefs.edit()
@@ -58,6 +61,7 @@ class AppearanceStore(context: Context) {
                 .putString(KEY_FONT_WORK, value.fontWork)
                 .putString(KEY_FONT_UI, value.fontUi)
                 .putBoolean(KEY_DYNAMIC, value.dynamicColor)
+                .putString(KEY_ENTER, value.enterKey)
                 .apply()
         }
 
@@ -93,5 +97,6 @@ class AppearanceStore(context: Context) {
         const val KEY_FONT_WORK = "font.work"
         const val KEY_FONT_UI = "font.ui"
         const val KEY_DYNAMIC = "dynamicColor"
+        const val KEY_ENTER = "enterKey"
     }
 }

@@ -73,6 +73,7 @@ private val PALETTE_OPTIONS = listOf(
     Triple("pine", "松绿", "#4fa879"),
 )
 private val FONT_OPTIONS = listOf("s" to "小", "m" to "标准", "l" to "大", "xl" to "特大")
+private val ENTER_OPTIONS = listOf("send" to "发送", "newline" to "换行")
 private val FONT_REGIONS = listOf(
     Triple("body", "对话正文", "提问与回答的正文"),
     Triple("work", "过程区", "工作步骤、命令与输出"),
@@ -95,6 +96,7 @@ private sealed interface Sheet {
     data object Theme : Sheet
     data object Palette : Sheet
     data class Font(val region: String) : Sheet
+    data object EnterKey : Sheet
 }
 
 /**
@@ -177,6 +179,14 @@ fun SettingsScreen(
                     onChange(appearance.withFont(open.region, it))
                     sheet = null
                 }
+                Sheet.EnterKey -> PickerSheet(
+                    title = "回车键",
+                    options = ENTER_OPTIONS.map { (id, label) -> id to (label to null) },
+                    selected = appearance.enterKey,
+                ) {
+                    onChange(appearance.copy(enterKey = it))
+                    sheet = null
+                }
             }
         }
     }
@@ -244,6 +254,7 @@ private fun RootPage(
                     hint = if (appearance.dynamicColor) "由壁纸决定，关闭动态取色后可选" else null,
                 ) { onSheet(Sheet.Palette) }
                 ValueRow("字体大小", FONT_OPTIONS, appearance.fontUi) { onOpen(Page.Font) }
+                ValueRow("回车键", ENTER_OPTIONS, appearance.enterKey) { onSheet(Sheet.EnterKey) }
             }
 
             SectionLabel("高级")

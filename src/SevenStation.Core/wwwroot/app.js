@@ -4951,6 +4951,21 @@ function renderAppearanceCard() {
   }
   block.appendChild(group('过程区', flatSeg));
 
+  const enterSeg = document.createElement('div');
+  enterSeg.className = 'seg';
+  for (const option of [{ id: 'send', name: '发送' }, { id: 'newline', name: '换行' }]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = option.name;
+    button.classList.toggle('is-on', appearance.enterKey === option.id);
+    button.addEventListener('click', () => {
+      setAppearance({ enterKey: option.id });
+      card.replaceWith(renderAppearanceCard());
+    });
+    enterSeg.appendChild(button);
+  }
+  block.appendChild(group('回车键', enterSeg));
+
   if (prefs.workFlat) {
     const row = document.createElement('div');
     row.className = 'kv-row kv-row-toggle';
@@ -5579,9 +5594,10 @@ function renderSettingsPage() {
   el.pageInner.appendChild(recent);
 
   const keys = makePageCard('快捷键与操作');
+  const enterSend = appearance.enterKey !== 'newline';
   const shortcutRows = [
-    ['Enter', '发送'],
-    ['Shift+Enter', '换行'],
+    ['Enter', enterSend ? '发送' : '换行'],
+    ...(enterSend ? [['Shift+Enter', '换行']] : []),
     ['Ctrl+K', '新建对话'],
     ['Ctrl+B', '收起侧栏'],
     ['Ctrl+F', '搜索对话'],
@@ -6097,6 +6113,8 @@ function restoreDraft(key) {
 }
 
 el.input.addEventListener('keydown', (event) => {
+  // An IME uses Enter to pick a candidate; that must not send or accept a completion.
+  if (event.isComposing) return;
   if (completionOpen()) {
     if (event.key === 'ArrowDown') { event.preventDefault(); moveCompletion(1); return; }
     if (event.key === 'ArrowUp') { event.preventDefault(); moveCompletion(-1); return; }
@@ -6115,6 +6133,9 @@ el.input.addEventListener('keydown', (event) => {
   }
 
   if (event.key === 'Enter' && !event.shiftKey) {
+    // Phones have no Shift key; in "换行" Enter inserts a newline and the send button sends.
+    // Queue editing always saves on Enter, as its hint says.
+    if (appearance.enterKey === 'newline' && !queueEditId) return;
     event.preventDefault();
     submitPrompt();
   }
