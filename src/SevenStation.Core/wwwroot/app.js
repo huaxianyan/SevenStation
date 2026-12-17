@@ -137,6 +137,7 @@ function connect() {
     // flags are not trustworthy: drop them all first, the real one comes back via
     // session_state and the working flag in the conversation list.
     dropStaleStreaming();
+    dropStaleToasts();
 
     // After reconnecting, ask again for the conversation being viewed: otherwise the step freezes at the state it had when the connection dropped.
     if (app.currentKey) {
@@ -2845,6 +2846,13 @@ window.__SSList = (payload) => {
       break;
     }
     case 'new': newSession(); break;
+    case 'reload': {
+      // Same as the page's own context-menu item: the Core reloads every idle conversation,
+      // not only this one.
+      send({ type: 'reload_session', key: request.id });
+      toast('正在让空闲对话重新加载 agents、skills 与扩展…', 'info');
+      break;
+    }
     case 'delete': {
       const conversation = find(request.id);
       if (conversation) confirmDelete(conversation);
@@ -7955,6 +7963,28 @@ function dropStaleStreaming() {
     touched = true;
   }
   if (touched) renderComposerState();
+}
+
+/**
+ * Progress cards (compaction, stop, upgrade) wait for a later event to flip — compaction_end,
+ * an abort result, or the upgrade job's final state. If the connection drops while that work
+ * finishes, the event is never delivered and the card keeps spinning forever; the page stays
+ * alive on the phone while the app is in the background, so coming back shows the stale card.
+ * After a reconnect none of them can be trusted; the real state comes back via session_state
+ * and the conversation list.
+ */
+function dropStaleToasts() {
+  for (const handle of Object.values(app.compactionToasts)) handle.remove();
+  app.compactionToasts = {};
+  if (stopPending) {
+    stopPending.handle.remove();
+    stopPending = null;
+  }
+  if (upgradeCard) {
+    upgradeCard.remove();
+    upgradeCard = null;
+    setUpgradeBusy(false);
+  }
 }
 
 /**

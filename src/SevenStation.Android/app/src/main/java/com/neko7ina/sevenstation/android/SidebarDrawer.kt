@@ -75,6 +75,7 @@ fun SidebarContent(
     onNew: () -> Unit,
     onDelete: (String) -> Unit,
     onRename: (String) -> Unit,
+    onReload: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
     var searching by remember { mutableStateOf(false) }
@@ -193,6 +194,7 @@ fun SidebarContent(
                             onOpen = { onOpen(conversation.id) },
                             onDelete = { onDelete(conversation.id) },
                             onRename = { onRename(conversation.id) },
+                            onReload = { onReload(conversation.id) },
                         )
                     }
                 }
@@ -225,6 +227,7 @@ private fun ConversationRow(
     onOpen: () -> Unit,
     onDelete: () -> Unit,
     onRename: () -> Unit,
+    onReload: () -> Unit,
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val container = if (selected) {
@@ -244,6 +247,13 @@ private fun ConversationRow(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
         ) {
+            DropdownMenuItem(
+                text = { Text("刷新") },
+                onClick = {
+                    menuOpen = false
+                    onReload()
+                },
+            )
             DropdownMenuItem(
                 text = { Text("重命名") },
                 onClick = {
