@@ -88,13 +88,28 @@ if ($libSs -notmatch '#\[link\(name = "easytier_ffi"\)\]') {
     Set-Content -Path $libRs -Value $libSs -Encoding UTF8
 }
 
+# EasyTier binds every non-unspecified socket to a device (SO_BINDTODEVICE, default BindDev::Auto).
+# Android apps have no CAP_NET_RAW, so the loopback port forward (127.0.0.1:8790 -> "lo") dies with
+# EPERM and takes the whole instance down. Treat bind_device failures as a warning on Android, like
+# the ICMP raw-socket path already does.
+$commonRs = Join-Path $work "easytier\src\tunnel\common.rs"
+if ((Test-Path $commonRs) -and -not (Select-String -Path $commonRs -SimpleMatch -Pattern 'bind device failed, ignored')) {
+    Write-Host "patching tunnel/common.rs: ignore SO_BINDTODEVICE EPERM on Android"
+    $commonSs = Get-Content $commonRs -Raw
+    $commonSs = $commonSs.Replace(
+        "        socket2_socket.bind_device(Some(dev_name.as_bytes()))?;",
+        "        if let Err(e) = socket2_socket.bind_device(Some(dev_name.as_bytes())) {`n            // Android apps have no CAP_NET_RAW, so SO_BINDTODEVICE always fails with EPERM.`n            // Binding to a device is only a hint (loopback port forwards resolve to `"lo`").`n            if cfg!(target_os = `"android`") {`n                tracing::warn!(%e, dev_name = ?dev_name, `"bind device failed, ignored`");`n            } else {`n                return Err(e.into());`n            }`n        }")
+    Set-Content -Path $commonRs -Value $commonSs -Encoding UTF8
+}
+
 # --- build ------------------------------------------------------------------
 $env:LIBCLANG_PATH = $libclang
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = Join-Path $ndkBin "aarch64-linux-android26-clang.cmd"
 $env:CC_aarch64_linux_android = Join-Path $ndkBin "aarch64-linux-android26-clang.cmd"
 $env:CXX_aarch64_linux_android = Join-Path $ndkBin "aarch64-linux-android26-clang++.cmd"
 $env:AR_aarch64_linux_android = Join-Path $ndkBin "llvm-ar.exe"
-$env:BINDGEN_EXTRA_CLANG_ARGS = "--target=aarch64-linux-android26 --sysroot=$sysroot -I$clangInc"
+# bindgen splits this string shell-style: backslashes in the paths would be read as escapes.
+$env:BINDGEN_EXTRA_CLANG_ARGS = "--target=aarch64-linux-android26 --sysroot=$($sysroot -replace '\\', '/') -I$($clangInc -replace '\\', '/')"
 $env:BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = $env:BINDGEN_EXTRA_CLANG_ARGS
 # Windows path on purpose: the linker is a native binary and cannot read MSYS paths.
 $targetRelease = (Join-Path $work "target\aarch64-linux-android\release") -replace '\\', '/'

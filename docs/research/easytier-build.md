@@ -68,3 +68,15 @@ pwsh -File E:\Dev\SevenStation\scripts\android\build-easytier-jni.ps1
 - 真机 `测试连接` 只在库加载这一步通过了，隧道拉起来之后能不能真的访问到 `10.77.7.77:8787` 还没验。
 - 「局域网优先、连不上再起隧道」的自动策略还没接进 `WebScreen` 的加载链路（现在是设置页手动测）。
 - APK 一共多了 24 MB 的 `.so`，没做按 ABI 拆包，也没 strip（`--strip-all` 已带，剩余是符号表外的代码体积）。
+
+## 2026-12-22 重编时新增（真机打通 secure mode）
+
+- **`BINDGEN_EXTRA_CLANG_ARGS` 里的路径要用正斜杠**：bindgen 会按 shell 规则切这个环境变量，
+  Windows 反斜杠会被当转义吃掉（`-IC:\...` 变成 `-IC:...`），kcp-sys 重编时报
+  `'stddef.h' file not found`。脚本已把 `sysroot` / `clangInc` 转成 `/`。
+- **EasyTier 在 Android 上的 `bind_device` EPERM**：`[[port_forward]]` 的
+  `bind::<TcpListener>()` 默认 `BindDev::Auto`，`127.0.0.1` 解析出 `lo`，Android 分支调
+  `SO_BINDTODEVICE`；app 没有 `CAP_NET_RAW` → EPERM → `socks5_server.run` 把错误冒上去，
+  实例整个退出，8790 不监听（应用侧看到的是「隧道起来了，但一直连不到 Core」）。
+  脚本现在幂等地给 `easytier/src/tunnel/common.rs` 的 `setup_socket2_ext` 打补丁：
+  Android 上 `bind_device` 失败只 warn，其他平台照旧返回错。

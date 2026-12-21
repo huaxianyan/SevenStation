@@ -1,5 +1,45 @@
 # 进度
 
+## STATUS-149：Android 内嵌 EasyTier 真机打通（secure mode，2026-12-22）
+
+接着 STATUS-148 之后，把上一轮切换的 EasyTier 2.6.4 secure mode（b7b1820，手机端 10.77.7.67，
+Core 在 Bahamut 10.77.7.77:8787）在真机上验通。先前点「测试连接」一直报
+「隧道起来了，但一直连不到 Core」，app 里实例起完就退，8790 从未监听。
+
+**根因**：`[[port_forward]]` 走 `socks5_server.run → add_tcp_port_forward`，那段
+`bind::<TcpListener>()` 没传 dev，默认 `BindDev::Auto`；`127.0.0.1` 按接口表解析出 `lo`，
+Android 分支于是调 `socket2.bind_device("lo")`（`SO_BINDTODEVICE`）。Android 普通 app
+没有 `CAP_NET_RAW`，内核回 EPERM，这个错从 `socks5_server.run` 的 `?` 冒到 `error_msg`，
+整个实例退出，监听没起来；`waitForCore` 25 秒后报「Core 不应答」。
+
+**定位过程**（工具留在 `E:\Dev\SevenStation\work\secure-test\probe\`）：
+- 在 app 进程内用 JDWP 在事件挂起的线程上调 `EasyTierJNI` 方法，干净 stop 后 `runNetworkInstance`
+  仍返回 0 但 `collectNetworkInfos` 是空的；
+- 用 NDK 编了个 C 探针直接 dlopen `libeasytier_ffi.so`（不走 JVM），uid 0 成功、
+  `setuid(10468)` 失败，复现；
+- 扫该进程 rw 内存拿到错误串 `tunnel error io error: Operation not permitted (os error 1)`；
+- logcat 里那 4 条 untrusted_app 拒绝 `/sys/fs/cgroup` 的 avc 是 `available_parallelism`
+  探配额（QUIC 初始化处），无害，曾把人带偏一轮。
+
+**改法**：EasyTier `easytier/src/tunnel/common.rs` 的 `setup_socket2_ext`：Android 上
+`bind_device` 失败只 `tracing::warn!`，其他平台照旧返回错。补丁已固进
+`scripts/android/build-easytier-jni.ps1`（幂等）。顺手修了编译脚本另一个坑：
+`BINDGEN_EXTRA_CLANG_ARGS` 里的反斜杠会被 bindgen 当转义吃掉，kcp-sys 重编时
+报 `'stddef.h' file not found`，路径改为正斜杠。重编产物 `libeasytier_ffi.so` 18200056 字节。
+
+**真机验证**（Pixel 10 Pro，debug 包覆盖安装带新 .so）：
+- 设置页「测试连接」绿字「隧道已连通，Core 0.5.35.0」，日志 02:28:34
+  `tunnel: up, Core 应答 10.77.7.77:8787`。
+- app 内实例 `collectNetworkInfos`：10 条 peer，`secure_auth_level` 全为 3（对端
+  Bahamut / Shiva / Phoenix），network_name Numeron，hostname `[Garuda] Google Pixel 10 Pro`。
+- 关 Wi-Fi 走蜂窝（+ VPN tun0）：`am force-stop` 重开 →
+  `network: cellular ... -> tunnel (cellular)` → `starting tunnel` → 4 秒 `tunnel: up, Core 应答`
+  → `tunnel start result: ok`；WebView 经 127.0.0.1:8790 正常加载实时对话页。
+- 恢复 Wi-Fi（192.168.7.67）；设备上 `/data/local/tmp/probe`（含配置与密钥）与 JDWP 转发已清。
+
+12-03 的交接记过隧道连通（.88、旧共享密钥网络），这次在 secure mode 配置下先复现失败再修通，
+没有回头查 12-03 那条为何没撞上同一个 EPERM。
+
 ## STATUS-148：刷新改为关闭空闲子进程，验证通过（2026-12-12）
 
 右键「刷新」此前只把 `/reload` 发给被点的那一个对话，其它开着的对话继续用启动时读到的
