@@ -175,3 +175,55 @@ Core 侧不需要任何改动，所以没有对应的阶段。
 - 是否允许用户改虚拟网段：与 ZeroTier 的 `10.77.x.x` 冲突时要能换，所以网段不写死。
 - 手机侧 `port_forward` 的本地端口固定 `8790`；若被占用，报错而不是悄悄换端口（用户排错时要知道连的是什么）。
 - 隧道连上后 `WebTarget.isPrivateHost()` 要认 `127.0.0.1`（已有）与 EasyTier 网段（需按用户填的地址放开）。
+
+## 十一、secure mode（EasyTier 2.6.4，2026-12-22）
+
+服务端/Phoenix 准备从共享 `network_secret` 迁到 secure mode。Android 端先具备生成合法配置的能力；
+客户端默认不启用，现有网络密钥连接的行为不变。
+
+### 配置形状（2.6.4 schema）
+
+- `[secure_mode]` 是顶层表，对应 `common/config.rs` 的 `secure_mode: Option<SecureModeConfig>`：
+
+  ```toml
+  [secure_mode]
+  enabled = true
+  local_private_key = "<base64 X25519 private key>"
+  local_public_key = "<base64 X25519 public key>"
+  ```
+
+- `credential_file` 是 `Config` 的顶层字段（`Option<PathBuf>`），必须写在第一个 `[table]` 之前。
+- 凭据节点（`--credential`）：不写 `network_secret`（`NetworkIdentity::new_credential`），
+  `[network_identity]` 只留 `network_name`；私钥进 `[secure_mode].local_private_key`。
+- `local_public_key` 必须由 App 写全：FFI 的 `run_network_instance` 不经过 CLI 的
+  `process_secure_mode_cfg`，缺 key 不会补；`SecureModeConfig::public_key()` 缺值报
+  `local public key is not set`。
+
+### 密钥生成与持久化
+
+App 用 RFC 7748 X25519 生成 32 字节私钥，公钥取 `X25519(private, 9)`，都以 `Base64` 标准编码。
+存 `SharedPreferences`（`TunnelStore`）：`tunnel.securePrivate` / `tunnel.securePublic`。
+`ensureSecureKeys` 只在安全模式打开且没有有效私钥时生成一次；之后重启、重建隧道沿用，
+私钥存在则公钥一律由它重算。凭据模式不生成自有密钥对，直接用填的凭据（公钥由它派生）。
+
+### 界面（设置 → 回家通道）
+
+- 「安全模式」开关（有凭据时自动视为开启并锁定）。
+- 「本机公钥」只读字段：给服务端登记用。
+- 「凭据（可空）」（Base64 X25519 私钥）与「凭据文件（可空）」（credential_file 路径）。
+- 原有「网络密钥」保留；填了凭据时不写 `network_secret`，可用性校验要求凭据是合法 32 字节 base64。
+
+### 切换顺序
+
+服务端先开 secure mode：`peer_conn_secure_mode_server_accept_legacy_client` 证明服务端开 secure
+mode 时旧客户端仍能接入。然后 Android 设置里打开「安全模式」并重连（重建隧道）。反过来客户端先开
+而服务端未开会停在 `NoiseHandshakeMsg1` 握手失败（服务端 `do_handshake_as_server_ext` 只认
+`HandShake`/Noise，但未开 secure mode 时不接收 Noise）。要转凭据节点：先在服务端用「本机公钥」
+登记，再在 Android 上填「凭据」。
+
+### 源码/二进制核对
+
+- 内嵌两个 `.so` 是 EasyTier `v2.6.4`（`scripts/android/build-easytier-jni.ps1` 的 `Version`，源码
+  8428a89）；`libeasytier_ffi.so` 里能搜到 `secure_mode` / `secure mode config not set` / `2.6.4`。
+- 测试：`X25519Test`（RFC 7748 向量）、`SecureModeConfigTest`（旧配置逐字不变、secure/凭据 TOML、
+  转义、`ensureSecureKeys`）。另用 Python `tomllib` 校验了两种 TOML 语法。

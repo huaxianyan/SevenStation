@@ -61,44 +61,72 @@ object EasyTierTunnel {
     }
 
     fun configOf(config: TunnelConfig): String {
+        val credential = config.credential.trim()
+        val credentialMode = credential.isNotEmpty()
+        // easyTier 2.6.4: --credential implies secure mode and replaces network_secret with the key.
+        val secure = config.secureMode || credentialMode
+        val privateKey = if (credentialMode) credential else config.securePrivateKey.trim()
+        val publicKey = if (credentialMode) {
+            X25519.publicKeyOf(credential).orEmpty()
+        } else {
+            config.securePublicKey.trim().ifEmpty { X25519.publicKeyOf(privateKey).orEmpty() }
+        }
+
+        val builder = StringBuilder()
+        builder.appendLine("hostname = \"${hostnameOf(config)}\"")
+        builder.appendLine("instance_name = \"$InstanceName\"")
+        builder.appendLine("instance_id = \"$InstanceId\"")
+        if (config.credentialFile.isNotBlank()) {
+            builder.appendLine("credential_file = \"${tomlString(config.credentialFile.trim())}\"")
+        }
         // A bare address is what easyTier itself accepts (the server config writes ipv4 = "10.77.7.1"),
         // so the user only ever types the address; the prefix of the network Core lives on is added
         // here because a /32 would describe this one host only.
-        val selfAddress = if (config.ipv4.isBlank()) {
-            ""
-        } else {
+        if (config.ipv4.isNotBlank()) {
             val address = config.ipv4.trim()
             val withPrefix = if (address.contains('/')) address else "$address/24"
-            "ipv4 = \"$withPrefix\"\n"
+            builder.appendLine("ipv4 = \"$withPrefix\"")
         }
-        val peers = if (config.relay.isBlank()) {
-            ""
-        } else {
-            """
-
-            [[peer]]
-            uri = "${config.relay.trim()}"
-            """.trimEnd()
+        builder.appendLine()
+        builder.appendLine("[network_identity]")
+        builder.appendLine("network_name = \"${config.network.trim()}\"")
+        if (!credentialMode) {
+            builder.appendLine("network_secret = \"${config.secret.trim()}\"")
         }
-
-        return """
-            hostname = "${hostnameOf(config)}"
-            instance_name = "$InstanceName"
-            instance_id = "$InstanceId"
-            $selfAddress
-            [network_identity]
-            network_name = "${config.network.trim()}"
-            network_secret = "${config.secret.trim()}"
-
-            [[port_forward]]
-            bind_addr = "127.0.0.1:$LocalPort"
-            dst_addr = "${config.host.trim()}"
-            proto = "tcp"
-
-            [flags]
-            no_tun = true$peers
-        """.trimIndent()
+        if (secure) {
+            builder.appendLine()
+            builder.appendLine("[secure_mode]")
+            builder.appendLine("enabled = true")
+            if (privateKey.isNotEmpty()) {
+                builder.appendLine("local_private_key = \"${tomlString(privateKey)}\"")
+            }
+            if (publicKey.isNotEmpty()) {
+                builder.appendLine("local_public_key = \"${tomlString(publicKey)}\"")
+            }
+        }
+        builder.appendLine()
+        builder.appendLine("[[port_forward]]")
+        builder.appendLine("bind_addr = \"127.0.0.1:$LocalPort\"")
+        builder.appendLine("dst_addr = \"${config.host.trim()}\"")
+        builder.appendLine("proto = \"tcp\"")
+        builder.appendLine()
+        builder.appendLine("[flags]")
+        builder.append("no_tun = true")
+        if (config.relay.isNotBlank()) {
+            builder.appendLine()
+            builder.appendLine()
+            builder.appendLine("[[peer]]")
+            builder.append("uri = \"${config.relay.trim()}\"")
+        }
+        return builder.toString()
     }
+
+    /** TOML basic-string escapes for values people can type (backslashes in a file path). */
+    private fun tomlString(value: String): String = value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
 
     /**
      * Starts the instance. Blocking (the JNI call sets up sockets and talks to peers), so callers
@@ -106,7 +134,11 @@ object EasyTierTunnel {
      */
     fun start(config: TunnelConfig): String? {
         if (!config.usable) {
-            return "网络名、密钥与 Core 虚拟地址都要填"
+            return if (config.credentialMode && !config.credentialValid) {
+                "凭据不是有效的 Base64 X25519 私钥"
+            } else {
+                "网络名、网络密钥或凭据、Core 虚拟地址都要填"
+            }
         }
 
         return try {

@@ -577,8 +577,8 @@ fun WebScreen(
                         )
                     },
                     onTunnelChange = { updated ->
-                        tunnel = updated
                         tunnelStore.value = updated
+                        tunnel = tunnelStore.value
                     },
                     onClose = { settingsOpen = false },
                 )

@@ -404,6 +404,21 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 )
+                if (tunnel.enabled) {
+                    ListItem(
+                        modifier = Modifier.heightIn(min = 72.dp),
+                        headlineContent = { Text("安全模式") },
+                        supportingContent = { Text("用本机密钥对确认节点身份") },
+                        trailingContent = {
+                            Switch(
+                                checked = tunnel.secureEnabled,
+                                enabled = !tunnel.credentialMode,
+                                onCheckedChange = { onChange(tunnel.copy(secureMode = it)) },
+                            )
+                        },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    )
+                }
             }
 
             if (tunnel.enabled) {
@@ -414,6 +429,32 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                     TunnelField("网络名", tunnel.network) { onChange(tunnel.copy(network = it)) }
                     TunnelField("网络密钥", tunnel.secret, password = true) {
                         onChange(tunnel.copy(secret = it))
+                    }
+                    if (tunnel.secureEnabled) {
+                        TunnelField(
+                            "本机公钥",
+                            tunnel.ownPublicKey,
+                            readOnly = true,
+                            placeholder = "打开安全模式后生成",
+                        ) {}
+                    }
+                    // easyTier 2.6.4 --credential: implies secure mode and replaces the network secret.
+                    TunnelField(
+                        "凭据（可空）",
+                        tunnel.credential,
+                        password = true,
+                        placeholder = "Base64 X25519 私钥",
+                        hint = "填了按凭据节点入网，不用网络密钥",
+                    ) {
+                        onChange(tunnel.copy(credential = it))
+                    }
+                    TunnelField(
+                        "凭据文件（可空）",
+                        tunnel.credentialFile,
+                        placeholder = "/data/user/0/.../credentials.json",
+                        hint = "EasyTier credential_file：已信任节点的凭据存储",
+                    ) {
+                        onChange(tunnel.copy(credentialFile = it))
                     }
                     // easyTier needs a virtual address to identify this node; without one the peers
                     // list shows virtual_ipv4: null and nothing can be routed to us.
@@ -441,7 +482,11 @@ private fun TunnelPage(tunnel: TunnelConfig, onChange: (TunnelConfig) -> Unit, o
                     }
                     if (!tunnel.usable) {
                         Text(
-                            text = "填完网络名、密钥与 Core 虚拟地址后才会启用",
+                            text = if (tunnel.credentialMode && !tunnel.credentialValid) {
+                                "凭据不是有效的 Base64 X25519 私钥"
+                            } else {
+                                "填完网络名、网络密钥或凭据、Core 虚拟地址后才会启用"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -808,13 +853,15 @@ private fun TunnelField(
     label: String,
     value: String,
     password: Boolean = false,
+    readOnly: Boolean = false,
     placeholder: String = "",
     hint: String = "",
     onChange: (String) -> Unit,
 ) {
     OutlinedTextField(
         value = value,
-        onValueChange = onChange,
+        onValueChange = if (readOnly) ({}) else onChange,
+        readOnly = readOnly,
         singleLine = true,
         label = { Text(label) },
         placeholder = {
