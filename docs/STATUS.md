@@ -1,5 +1,18 @@
 # 进度
 
+## STATUS-151：模型重试提示一直留到本轮结束（2026-12-22）
+
+用户反馈「模型没有响应，正在重试」的卡片出现后一直不消失，并持续被放到对话最底端。
+原因：前端只处理了 `auto_retry_start`，没处理 `auto_retry_end`；每次重试尝试又各自新推一条 notice，
+而 `turnNode` 把 notice 统一排在轮末，所以重试成功后提示仍压在后续流式内容下面。
+
+- `auto_retry_start`：同一段重试只保留一张带 `retry` 标记的 notice，后续尝试原地改文案并 `patchItem`。
+- `auto_retry_end`：`success` 或 `finalError === 'Retry cancelled'`（退避期间用户中止）时移除 notice 并重绘
+  （`renderThread(true)` 保持滚动锚点）；最终失败把同一张卡转成 error 级，
+  文案「模型没有响应，重试 N 次后仍然失败：<finalError>」。
+- `agent_settled` 兜底清掉没收尾的重试 notice。
+- 新增 `scripts/ui-tests/auto-retry.test.js`，整套 `npm test` 通过。
+
 ## STATUS-150：消息里的链接识别（路径空格、网址尾随文字，2026-12-22）
 
 用户反馈两个现象：文件夹名带空格时路径被截断；网址后没有空格时，后面的文字与标点都被吞进链接。

@@ -1215,6 +1215,17 @@ function pushNotice(session, text, level) {
   return item;
 }
 
+function retryNotice(session) {
+  return session.items.find((item) => item.kind === 'notice' && item.retry) || null;
+}
+
+function dropRetryNotice(session, key) {
+  const item = retryNotice(session);
+  if (!item) return;
+  session.items.splice(session.items.indexOf(item), 1);
+  if (key === app.currentKey) renderThread(true);
+}
+
 function userNode(item) {
   const wrapper = document.createElement('div');
   wrapper.className = 'msg user';
@@ -8283,8 +8294,30 @@ function onEvent(key, event) {
       const why = event.errorMessage ? '：' + event.errorMessage : '';
       const text = '模型没有响应，正在重试' + (max ? '（' + attempt + '/' + max + '）' : '') + why;
       toast(text, 'warning');
-      const item = pushNotice(session, text, 'warning');
+      let item = retryNotice(session);
+      if (item) {
+        item.text = text;
+      } else {
+        item = pushNotice(session, text, 'warning');
+        if (item) item.retry = true;
+      }
       if (item && key === app.currentKey) patchItem(item);
+      break;
+    }
+
+    case 'auto_retry_end': {
+      const item = retryNotice(session);
+      if (!item) break;
+      if (event.success || event.finalError === 'Retry cancelled') {
+        dropRetryNotice(session, key);
+        break;
+      }
+      const attempts = Number(event.attempt) || 0;
+      const why = event.finalError ? '：' + event.finalError : '';
+      item.retry = false;
+      item.level = 'error';
+      item.text = '模型没有响应' + (attempts ? '，重试 ' + attempts + ' 次后仍然失败' : '') + why;
+      if (key === app.currentKey) patchItem(item);
       break;
     }
 
@@ -8297,6 +8330,7 @@ function onEvent(key, event) {
         stopPending.handle.update(event.aborted ? '已停止' : '本轮已结束');
         stopPending = null;
       }
+      if (retryNotice(session)) dropRetryNotice(session, key);
 
       session.streaming = false;
       const item = liveItem(session);
