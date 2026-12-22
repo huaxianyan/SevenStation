@@ -1,5 +1,21 @@
 # 进度
 
+## STATUS-150：消息里的链接识别（路径空格、网址尾随文字，2026-12-22）
+
+用户反馈两个现象：文件夹名带空格时路径被截断；网址后没有空格时，后面的文字与标点都被吞进链接。
+修复时顺带查出第三处：带引号的路径后面会多出残字（`last = start + url.length` 用了去引号后的长度）。
+
+- **网址**：原来 `renderInline` 先用自己的正则生成 `<a>`（只排空白与括号，中文逗号、汉字全吃），
+  `decorateLinks` 的 URL 正则同样把中文当合法字符。现在删掉 `renderInline` 的 URL 分支，
+  统一交给 `decorateLinks`：URL 只吃 ASCII URL 字符（RFC 3986 unreserved/reserved + `%`），
+  尾部句读与不成对的 `)` `]` 由 `trimUrlTail` 留在链接外，成对括号（Wikipedia 那种）保留。
+- **路径空格**：匹配段允许 ` PATH_RUN` 重复，再用 `trimPathCandidate` 按空格切片：后面的片含
+  `\`/`/`、带扩展名点、或是不带扩展的 ASCII 名字时并入；中文片（除非带分隔符）与另一个盘符开头的不并入。
+  行内代码整节点是路径时原样收下（含中文带空格目录名）。
+- `decorateLinks` 改用 `exec` 循环，`lastIndex` 跟着实际消费长度走：被剪掉的尾巴重新参与扫描，
+  所以空格分隔的两个路径仍各自成链；带引号路径 `consumed = raw.length` 把引号一并吃掉。
+- 新增 `scripts/ui-tests/links.test.js` 锁住上述情形；`npm test` 整套通过。
+
 ## STATUS-149：Android 内嵌 EasyTier 真机打通（secure mode，2026-12-22）
 
 接着 STATUS-148 之后，把上一轮切换的 EasyTier 2.6.4 secure mode（b7b1820，手机端 10.77.7.67，

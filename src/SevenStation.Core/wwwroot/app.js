@@ -536,7 +536,7 @@ function setOverlay(text) {
 
 function renderInline(text) {
   const source = String(text == null ? '' : text);
-  const pattern = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\([^)\s]+\))|(https?:\/\/[^\s<>()]+)/g;
+  const pattern = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(\[[^\]\n]+\]\([^)\s]+\))/g;
   let out = '';
   let last = 0;
   for (const match of source.matchAll(pattern)) {
@@ -552,9 +552,6 @@ function renderInline(text) {
       const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token);
       out += '<a href="' + escapeAttr(link[2]) + '" target="_blank" rel="noreferrer">' +
         escapeHtml(link[1]) + '</a>';
-    } else {
-      out += '<a href="' + escapeAttr(token) + '" target="_blank" rel="noreferrer">' +
-        escapeHtml(token) + '</a>';
     }
     last = match.index + token.length;
   }
@@ -565,10 +562,59 @@ function renderInline(text) {
 /** URLs and absolute paths in the text must be clickable: a URL opens the browser, a path opens directly (folder for directories, default program for files). */
 // Quoted paths are consumed whole (Windows paths often contain spaces), so they come before bare paths.
 // A bare path must not swallow Chinese punctuation, otherwise "E:\a\b，然后" becomes one link.
-const LINKABLE = /https?:\/\/[^\s<>"'`？，。；！、（）【】《》]+|"[A-Za-z]:\\[^"]*"|\b[A-Za-z]:\\[^\s<>"'`|?*，。；：！？、（）【】《》「」『』]+|\\\\[^\s<>"'`|?*，。；：！？、（）【】《》「」『』]+/g;
+// Bare paths may contain spaces ("E:\My Folder\a.txt"); trimPathCandidate drops trailing prose pieces.
+const PATH_RUN = '[^\\s<>"\'`|?*，。；：！？、（）【】《》「」『』]+';
+const LINKABLE = new RegExp(
+  'https?:\\/\\/[A-Za-z0-9\\-._~:\\/?#\\[\\]@!$&()*+,;=%]+' +
+  '|"[A-Za-z]:\\\\[^"]*"' +
+  '|\\b[A-Za-z]:\\\\' + PATH_RUN + '(?: ' + PATH_RUN + ')*' +
+  '|\\\\\\\\' + PATH_RUN + '(?: ' + PATH_RUN + ')*',
+  'g');
 
 function trimLinkTail(value) {
   return value.replace(/[.,;:!?，。；：！？、）)】\]》」』"'”’]+$/, '');
+}
+
+/** Sentence punctuation and unbalanced closing brackets stay outside the URL. */
+function trimUrlTail(value) {
+  let url = value;
+  for (;;) {
+    const last = url[url.length - 1];
+    if (!last) return url;
+    if ('.,;:!?'.includes(last)) {
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ')' && (url.match(/\(/g) || []).length < (url.match(/\)/g) || []).length) {
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ']' && (url.match(/\[/g) || []).length < (url.match(/\]/g) || []).length) {
+      url = url.slice(0, -1);
+      continue;
+    }
+    return url;
+  }
+}
+
+/** A space-separated piece continues a bare path while it looks like a file or folder name, not prose. */
+function pathPieceContinues(piece, kept) {
+  if (/^[A-Za-z]:\\/.test(piece) || piece.startsWith('\\\\')) return false;
+  if (/[\\/]/.test(piece)) return true;
+  if (/[^\x00-\x7F]/.test(piece)) return false;
+  if (piece.includes('.')) return true;
+  return !/\.[A-Za-z0-9]{1,6}$/.test(kept);
+}
+
+function trimPathCandidate(raw) {
+  const pieces = raw.split(' ');
+  let kept = pieces[0];
+  for (let index = 1; index < pieces.length; index++) {
+    const piece = pieces[index];
+    if (!piece || !pathPieceContinues(piece, kept)) break;
+    kept += ' ' + piece;
+  }
+  return trimLinkTail(kept);
 }
 
 function decorateLinks(root) {
@@ -586,23 +632,40 @@ function decorateLinks(root) {
 
   for (const node of targets) {
     const text = node.nodeValue;
+    const inlineCode = node.parentElement.tagName === 'CODE';
     const fragment = document.createDocumentFragment();
     let last = 0;
+    let match;
     LINKABLE.lastIndex = 0;
 
-    for (const match of text.matchAll(LINKABLE)) {
+    while ((match = LINKABLE.exec(text))) {
       const raw = match[0];
-      const quoted = raw.length > 2 && raw.startsWith('"');
-      // Quotes are separators only, not part of the link; content inside them is not trimmed by sentence punctuation.
-      const url = quoted ? raw.slice(1, -1) : trimLinkTail(raw);
-      if (!url) continue;
-
       const start = match.index;
+      const isUrl = /^https?:\/\//i.test(raw);
+      const quoted = !isUrl && raw.length > 2 && raw.startsWith('"');
+      // Quotes are separators only, not part of the link; content inside them is not trimmed by sentence punctuation.
+      let url;
+      let consumed;
+      if (isUrl) {
+        url = trimUrlTail(raw);
+        consumed = url.length;
+      } else if (quoted) {
+        url = raw.slice(1, -1);
+        consumed = raw.length;
+      } else {
+        url = inlineCode && raw === text.trim() ? trimLinkTail(raw) : trimPathCandidate(raw);
+        consumed = url.length;
+      }
+      if (!url) {
+        LINKABLE.lastIndex = start + raw.length;
+        continue;
+      }
+
       if (start > last) fragment.appendChild(document.createTextNode(text.slice(last, start)));
 
       const link = document.createElement('a');
       link.textContent = url;
-      if (/^https?:\/\//i.test(url)) {
+      if (isUrl) {
         link.className = 'link-out';
         link.href = url;
         link.target = '_blank';
@@ -615,7 +678,8 @@ function decorateLinks(root) {
       }
       fragment.appendChild(link);
 
-      last = start + url.length;
+      last = start + consumed;
+      LINKABLE.lastIndex = last;
     }
 
     if (last === 0) continue;
