@@ -41,7 +41,13 @@
     <CustomAction Id="KillRunningOnRemoveCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
+    <!-- Same property override as the Core installer: Burn passes REINSTALLMODE=muso/vmuso on
+         the MSI command line, and without 'a' a lower-FileVersion payload file is skipped at CostFinalize
+         (then missing once the old product is uninstalled). Setting amus before CostInitialize keeps m/u/s. -->
+    <CustomAction Id="ForceOverwriteFiles" Property="REINSTALLMODE" Value="amus" />
+
     <InstallExecuteSequence>
+      <Custom Action="ForceOverwriteFiles" Before="CostInitialize" Condition="NOT REMOVE" />
       <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
       <Custom Action="KillRunningOnInstallCmd" Before="InstallFiles" Condition="1" />
       <Custom Action="SetKillRunningOnRemove" Before="KillRunningOnRemoveCmd" Condition='REMOVE~="ALL"' />

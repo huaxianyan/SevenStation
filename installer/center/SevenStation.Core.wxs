@@ -52,11 +52,15 @@
     <CustomAction Id="RemoveRunnerTaskCmd" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
-    <!-- Launching Control is the bundle's job: its success page has the Launch button. Nothing here
-         may run an immediate action from InstallExecuteSequence, those are evaluated before the script
-         and the file is not on disk yet. -->
+    <!-- Burn passes REINSTALLMODE=muso on the MSI command line, which overrides the Property table.
+         Without 'a', CostFinalize skips components whose installed KeyFile has a higher FileVersion than
+         the package (same-version rebuild with an older .NET SDK, or a downgrade); a skipped file then
+         stays missing after the old product is uninstalled, and skipping CoreExecutable drops ServiceInstall.
+         Setting the session property before CostInitialize forces all files to copy while keeping m/u/s. -->
+    <CustomAction Id="ForceOverwriteFiles" Property="REINSTALLMODE" Value="amus" />
 
     <InstallExecuteSequence>
+      <Custom Action="ForceOverwriteFiles" Before="CostInitialize" Condition="NOT REMOVE" />
       <Custom Action="SetKillRunningOnInstall" Before="KillRunningOnInstallCmd" Condition="1" />
       <Custom Action="KillRunningOnInstallCmd" Before="InstallFiles" Condition="1" />
       <Custom Action="SetRemoveRunnerTask" Before="RemoveRunnerTaskCmd" Condition='REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE' />
@@ -65,11 +69,14 @@
       <Custom Action="KillRunningOnRemoveCmd" Before="RemoveFiles" Condition='REMOVE~="ALL"' />
     </InstallExecuteSequence>
 
+    <!-- Launching Control is the bundle's job: its success page has the Launch button. Immediate actions
+         may set properties (above), but must not launch it: they run before the script and the file is
+         not on disk yet. -->
+
     <!-- Icon of the "Apps & features" entry -->
     <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
-    <!-- Stop the service before replacing files; the old version is uninstalled automatically. -->
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已经装了更新的版本，请先卸载再装旧版。" Schedule="afterInstallValidate" />
     <MediaTemplate EmbedCab="yes" />
 
