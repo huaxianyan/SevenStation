@@ -25,6 +25,7 @@
            Control requires elevation; ShellExecute from the elevated bundle raises the UAC prompt. -->
       <bal:WixStandardBootstrapperApplication
           Theme="hyperlinkLicense"
+          LocalizationFile="$(var.LocalizationFile)"
           LogoFile="$(var.AssetsDir)/setup-logo.png"
           LicenseUrl="https://github.com/huaxianyan/SevenStation/blob/main/LICENSE"
           SuppressOptionsUI="yes"

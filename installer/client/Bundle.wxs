@@ -12,6 +12,7 @@
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication
           Theme="hyperlinkLicense"
+          LocalizationFile="$(var.LocalizationFile)"
           LogoFile="$(var.AssetsDir)/setup-logo-dark.png"
           LicenseUrl="https://github.com/huaxianyan/SevenStation/blob/main/LICENSE"
           SuppressOptionsUI="yes"
