@@ -106,7 +106,7 @@ systemprofile 那段注释），所以升级更不能再走捷径。
 **前置检查**（不做成禁止，做成「默认不让动，除非用户确认」）：
 - 有会话正在跑：提示会打断当前 Pi 进程，让他先停或者确认；
 - 升级完成后自动跑一次握手：起一次 `--mode rpc` 发 `get_state`，成功才算完成。
-  版本校验不用我们做——Pi 自己的更新流程在激活前已经会对新版本做一次 `--version` 冒烟（见下「已经核实过的」）。
+  版本校验不用我们做——Pi 自己的更新流程在激活前已经会对新版本做一次 `--version` 快速检查（见下「已经核实过的」）。
 - 回退只能回一步：见下。
 
 ### 3. 界面
@@ -127,7 +127,7 @@ Pi              1.5.2 → 1.6.0（有新版）      [检查更新] [升级 Pi]
 
 翻了 `install/releases/1.5.2/.../dist/bundle/chunks/chunk-VEJDBY3O.js` 里的托管安装逻辑：
 
-- **激活是原子的**：新版本先装进 `install/staging/update-*`，对装好的版本跑一次 `--version` 冒烟
+- **激活是原子的**：新版本先装进 `install/staging/update-*`，对装好的版本跑一次 `--version` 快速检查
   （`Managed Pi smoke test returned version …`），通过之后才写 `current-version`（临时文件 + rename）。
   所以「装坏一半」的概率比想象中低，我们的握手只需要验 **RPC**（`--mode rpc` + `get_state`）。
 - **并发有锁**：更新时锁住 `install/update`（proper-lockfile）。我们不要自己再造一把锁，
@@ -170,7 +170,7 @@ Pi              1.5.2 → 1.6.0（有新版）      [检查更新] [升级 Pi]
 
 | 跑法 | 结果 |
 | --- | --- |
-| PATH 里是系统 node **v20.12.0** | **失败**：staging 阶段冒烟报 `node:module does not provide an export named 'enableCompileCache'`（那是 Node ≥22.8 才有的 API） |
+| PATH 里是系统 node **v20.12.0** | **失败**：staging 阶段检查报 `node:module does not provide an export named 'enableCompileCache'`（那是 Node ≥22.8 才有的 API） |
 | PATH 里先是 pi-node 的 **v22.23.3** | **成功**：34 秒，`1.5.2 → 1.6.0` |
 
 结论（都是实测，不是推测）：
@@ -180,7 +180,7 @@ Pi              1.5.2 → 1.6.0（有新版）      [检查更新] [升级 Pi]
    「把 legacy `oauth.json` 与 `settings.json` 里的 apiKeys 搬进 `auth.json`」，本机 `auth.json` 已存在 → 跳过。
    **但**：别的机器如果 `auth.json` 不存在、settings 里又有 apiKeys，那次迁移会重写 `settings.json`。
 3. **失败是安全的**：第一次失败后 `current-version` 仍是 1.5.2，`releases/` 没被破坏，`staging/` 也清掉了。
-4. **升级依赖 PATH 里的 node 与 npm**：`npm ci` 和冒烟用的 `node_modules/.bin/pi.cmd` 都是从 PATH 找的，
+4. **升级依赖 PATH 里的 node 与 npm**：`npm ci` 和快速检查用的 `node_modules/.bin/pi.cmd` 都是从 PATH 找的，
    不是 `process.execPath`。**所以升级时必须把 pi-node 所在目录放到 PATH 最前面**，否则在系统 node 20 上直接失败。
    这一条是本轮最重要的发现：我们起 Pi 用的是绝对路径的 node，容易以为升级也一样，其实不然。
 5. **旧版本确实只留一步**：升级后 `releases/` 只剩 `1.5.2`（旧）与 `1.6.0`（新），1.5.1 已被删。
@@ -212,7 +212,7 @@ Pi              1.5.2 → 1.6.0（有新版）      [检查更新] [升级 Pi]
 1. **只读可见**（Core 读版本 + 缓存 + 前端徽标）：约 1 天。做完就能看见 1.5.2 → 1.6.0，风险最低。
 2. **升级通道**（执行代理白名单命令 + 进度卡片 + 握手校验）：约 1 天。
 3. **扩展逐个升级 + 模型目录刷新按钮**：半天。
-4. **测试**：Core 侧单测（版本比较、git ref 解析、缓存过期）+ 隔离环境冒烟
+4. **测试**：Core 侧单测（版本比较、git ref 解析、缓存过期）+ 隔离环境快速检查
    （临时 `PI_HOME` 跑 `pi update --models`，不碰真实安装）。
 
 建议先做第 1 步，让「有新版」这件事先可见，再决定升级按钮放在哪儿。
@@ -269,7 +269,7 @@ Pi          1.5.2 → 1.6.0  [有新版]  [升级 Pi] [检查更新]
 ### 6.5 升级过程与失败
 
 沿用现有通知卡片（`.toast` + `.toast-text`，进行中带转圈），结束时原地翻面，失败带原因。
-**文案按人的说法写**，不用「冒烟」「PATH」「registry」这类内部词：
+**文案按人的说法写**，不用内部测试流程词、`PATH`、`registry` 这类内部术语：
 
 | 场景 | 文案 |
 | --- | --- |
