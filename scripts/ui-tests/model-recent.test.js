@@ -10,8 +10,7 @@ const { window } = boot(`
       state: { sessionName: '模型面板', model: chosen },
       messages: [],
     });
-    const session = app.byKey.get('c-m');
-    session.models = { models: models };
+    app.models = { models: models };
     app.recentModels = recent;
     app.currentKey = 'c-m';
   };

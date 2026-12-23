@@ -2887,6 +2887,7 @@ public sealed class CenterHub
             });
         }
 
+        var refreshed = false;
         if (modelData is not null && levelData is not null)
         {
             // A forced refresh returning the same list means the re-fetch worked and Pi models.json
@@ -2905,21 +2906,24 @@ public sealed class CenterHub
             _store.SetSetting("models", modelData.ToJsonString());
             _store.SetSetting("thinkingLevels", levelData.ToJsonString());
             _store.SetSetting("modelsAt", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds().ToString());
+            refreshed = true;
         }
         else
         {
-            modelData = cachedModels;
-            levelData = cachedLevels;
+            modelData = Parse(_store.GetSetting("models"));
+            levelData = Parse(_store.GetSetting("thinkingLevels"));
         }
 
-        sender.Send(new JsonObject
+        var response = new JsonObject
         {
             ["type"] = "models",
             ["key"] = id,
             ["recent"] = RecentModels().DeepClone(),
             ["data"] = modelData?.DeepClone(),
             ["thinkingLevels"] = levelData?.DeepClone(),
-        });
+        };
+        if (refreshed) Broadcast(response);
+        else sender.Send(response);
     }
 
     private void RespondToExtension(string id, JsonObject message)

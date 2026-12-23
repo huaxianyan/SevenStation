@@ -5,7 +5,7 @@ const { document, window } = boot(`
   window.__dispatch = dispatch;
   window.__session = function (key, models) {
     const session = makeSession(key, { isStreaming: false }, [], 'E:/Dev/SevenStation');
-    session.models = { models };
+    app.models = { models };
     app.byKey.set(key, session);
     app.currentKey = key;
     return session;

@@ -138,6 +138,7 @@ function connect() {
     // session_state and the working flag in the conversation list.
     dropStaleStreaming();
     dropStaleToasts();
+    app.models = null;
 
     // After reconnecting, ask again for the conversation being viewed: otherwise the step freezes at the state it had when the connection dropped.
     if (app.currentKey) {
@@ -178,6 +179,7 @@ const app = {
   updates: null,
   /* "Later" lasts for this open only: reopening the client asks again. */
   updDismissed: false,
+  models: null,
   modelsAt: 0,
   logTail: null,
   sessions: [],
@@ -226,7 +228,6 @@ function makeSession(key, state, messages, cwd) {
     loadingOlder: false,
     streaming: false,
     stats: null,
-    models: null,
     levels: null,
     liveId: null,
     seq: built.items.length,
@@ -2992,8 +2993,7 @@ let modelRefreshTimer = 0;
 const RECENT_LIMIT = 7;
 
 function modelEntries() {
-  const session = current();
-  const entries = (session && session.models && session.models.models) || [];
+  const entries = app.models?.models || [];
   // Pi 1.9 给模型加了 rank：同 provider 内越小越靠前，用来把次等条目压下去（llama.cpp 的缓存副本、
   // preset 的 draft）。没给 rank 的一律按 0，所以旧版 Pi 与手写 models.json 的顺序不受影响。
   return entries.slice().sort((a, b) => (a.rank || 0) - (b.rank || 0));
@@ -3886,6 +3886,7 @@ function openSession(conversation) {
   const known = app.byKey.get(conversation.id);
   if (known) {
     app.currentKey = conversation.id;
+    if (!app.models) send({ type: 'list_models', key: conversation.id });
     restoreDraft(conversation.id);
     app.activeCwd = conversation.cwd || '';
     showWorkspace(true);
@@ -7897,7 +7898,6 @@ function onSessionState(message) {
   session.loadingOlder = false;
   session.queue = (message.state && Array.isArray(message.state.queue)) ? message.state.queue : [];
   if (previous) {
-    session.models = previous.models;
     session.levels = previous.levels;
     // Open state follows the conversation: re-pulling state or reconnecting must not collapse expanded steps.
     session.ui = previous.ui;
@@ -7924,7 +7924,7 @@ function onSessionState(message) {
   renderComposerState();
   renderSessionList();
 
-  if (!session.models) {
+  if (!previous || !app.models) {
     send({ type: 'list_models', key });
   }
   // The first open of a conversation is not in the cache and takes this path; if the branch is not queried here, the pill only appears after switching away and back (cache hit).
@@ -7999,12 +7999,11 @@ function onOlderMessages(message) {
 
 function onModels(message) {
   const session = app.byKey.get(message.key);
-  if (!session) return;
-  session.models = message.data || null;
-  session.levels = message.thinkingLevels || null;
-  clearTimeout(modelRefreshTimer);
+  if (message.data) app.models = message.data;
+  if (session) session.levels = message.thinkingLevels || null;
+  if (message.key === app.currentKey) clearTimeout(modelRefreshTimer);
   if (Array.isArray(message.recent)) app.recentModels = message.recent;
-  if (message.key === app.currentKey) {
+  if (current()) {
     renderHeader();
     // Redraw if the panel is open: the refresh button "refreshing..." resets through this redraw.
     if (modelState.open) renderModelPanel();

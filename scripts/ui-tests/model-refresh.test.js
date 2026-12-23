@@ -13,10 +13,9 @@ const { window } = boot(`
       state: { sessionName: '刷新', model: { provider: 'magpie', id: 'auto' } },
       messages: [],
     });
-    const session = app.byKey.get('c-r');
     // The model pill needs two or more models and the panel only opens from the pill: with one model renderModelPill closes the panel.
     app.agent = { capabilities: { models: true } };
-    session.models = {
+    app.models = {
       models: [
         { provider: 'magpie', id: 'auto', name: 'auto' },
         { provider: 'magpie', id: 'x', name: 'X' },
@@ -42,6 +41,11 @@ const { window } = boot(`
     recent: [],
   });
   window.__sentList = () => window.__sent.slice();
+  window.__other = () => onSessionState({ key: 'other', state: { model: { provider: 'magpie', id: 'x' } }, messages: [] });
+  window.__visible = () => [modelEntries()[0]?.name, current().state.model.id].join('/');
+  window.__remote = () => dispatch({ type: 'models', key: 'unopened', data: { models: [
+    { provider: 'magpie', id: 'auto', name: 'remote' }, { provider: 'magpie', id: 'x', name: 'X' }
+  ] } });
 `);
 
 const { ok, done } = checker();
@@ -70,5 +74,11 @@ ok(Boolean(fresh) && fresh !== button, '是重画过的新节点（旧节点的�
 window.__again();
 const reopened = window.__button();
 ok(reopened && !reopened.disabled && reopened.textContent === '刷新', '重开面板按钮正常');
+
+window.__other();
+window.__models('updated');
+ok(window.__visible() === 'updated/x', '切换后收到原对话的刷新结果，保留当前选择');
+window.__remote();
+ok(window.__visible() === 'remote/x', '其他设备从未打开的对话刷新也能同步');
 
 done();
