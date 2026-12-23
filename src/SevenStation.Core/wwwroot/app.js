@@ -2319,6 +2319,7 @@ function renderQueue() {
     rememberDraft();
     autoGrow();
     updateSendReady();
+    syncEnterKeyHint();
   }
 
   const editing = queueEditId ? entries.findIndex((entry) => entry.id === queueEditId) : -1;
@@ -2386,6 +2387,7 @@ function startQueueEdit(row, entry) {
   el.input.value = entry.text;
   autoGrow();
   updateSendReady();
+  syncEnterKeyHint();
   el.input.focus();
   el.input.setSelectionRange(entry.text.length, entry.text.length);
   renderQueue();
@@ -2393,6 +2395,7 @@ function startQueueEdit(row, entry) {
 
 function finishQueueEdit(silent) {
   queueEditId = null;
+  syncEnterKeyHint();
   if (!silent) {
     el.input.value = '';
     autoGrow();
@@ -2958,6 +2961,7 @@ window.__SSApplyAppearance = (json) => {
     adoptAppearance(JSON.parse(json));
     saveAppearance();
     applyAppearance();
+    syncEnterKeyHint();
     if (typeof autoGrow === 'function') autoGrow();
     syncNativeHeader();
   } catch {
@@ -5036,6 +5040,7 @@ function renderAppearanceCard() {
     button.classList.toggle('is-on', appearance.enterKey === option.id);
     button.addEventListener('click', () => {
       setAppearance({ enterKey: option.id });
+      syncEnterKeyHint();
       card.replaceWith(renderAppearanceCard());
     });
     enterSeg.appendChild(button);
@@ -6218,6 +6223,12 @@ el.input.addEventListener('keydown', (event) => {
 });
 
 el.input.addEventListener('blur', () => setTimeout(closeCompletion, 120));
+
+// The soft keyboard follows this hint: "send" draws its action key as Send, "enter" keeps
+// the newline/return key for the newline mode. Queue editing saves on Enter, so it asks for send.
+function syncEnterKeyHint() {
+  el.input.setAttribute('enterkeyhint', appearance.enterKey === 'newline' && !queueEditId ? 'enter' : 'send');
+}
 
 document.addEventListener('keydown', (event) => {
   if (!event.ctrlKey || event.altKey || event.metaKey) return;
@@ -8645,6 +8656,7 @@ applyCustomCss('');
 renderSessionList();
 renderExtStatus();
 renderComposerState();
+syncEnterKeyHint();
 showWorkspace(false);
 renderHeader();
 setConnectionState('正在连接…');
