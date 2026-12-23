@@ -11,7 +11,7 @@
 - 发布说明**一个版本一个文件**：`docs/release-notes/v<版本>.md`（两个包共用一份正文），
   过门禁：`python scripts/verify_release_notes.py --link-pattern '/blob/[^/\s]+/' docs/release-notes/v<版本>.md`
 - 发布前必须跑通：`dotnet build SevenStation.slnx`，以及
-  `node scripts/ui-smoke.mjs --cwd <目录>`（Seven Station Core 与客户端先用 `scripts/dev-run.ps1` 起来）。
+  `node scripts/ui-check.mjs --cwd <目录>`（Seven Station Core 与客户端先用 `scripts/dev-run.ps1` 起来）。
 
 ## 产物
 

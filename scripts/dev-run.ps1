@@ -2,7 +2,7 @@
 #
 # Usage:
 # pwsh -File scripts/dev-run.ps1
-# pwsh -File scripts/dev-run.ps1 -SessionDir work\smoke\sessions
+# pwsh -File scripts/dev-run.ps1 -SessionDir work\check\sessions
 # pwsh -File scripts/dev-run.ps1 -Listen http://0.0.0.0:8787 # let other devices on the LAN connect
 param(
     [string]$SessionDir = "",

@@ -1,5 +1,5 @@
 ﻿# 关窗口回归：客户端开窗再关，不能留下崩溃记录。
-# Usage: pwsh -NoProfile -File scripts/close-smoke.ps1
+# Usage: pwsh -NoProfile -File scripts/close-check.ps1
 # Prerequisite: the client is built (bin\Debug\net10.0-windows\SevenStation.exe).
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '../src/SevenStation.Desktop/target/debug/SevenStation.exe'),

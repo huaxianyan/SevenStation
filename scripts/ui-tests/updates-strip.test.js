@@ -40,7 +40,7 @@ window.__dispatch(piUpdate);
 ok(!strip().hidden, '查到 Pi 有新版就露出来');
 ok(text().includes('1.5.2 → 1.6.0'), '提示条里写着从哪个版本到哪个版本：' + text());
 ok(text().includes('1 个扩展'), '顺带说清还有几个扩展：' + text());
-ok(!/冒烟|registry|PATH|semver/.test(text()), '提示条里不出现内部术语');
+ok(!/\u5192\u70df|registry|PATH|semver/.test(text()), '提示条里不出现内部术语');
 ok(!navIcon(), '侧栏「扩展」前面出现升级标记');
 
 // "Later" silences this open only; the sidebar mark stays (it states a fact).

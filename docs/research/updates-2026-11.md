@@ -128,7 +128,7 @@ Pi              1.5.2 → 1.6.0（有新版）      [检查更新] [升级 Pi]
 翻了 `install/releases/1.5.2/.../dist/bundle/chunks/chunk-VEJDBY3O.js` 里的托管安装逻辑：
 
 - **激活是原子的**：新版本先装进 `install/staging/update-*`，对装好的版本跑一次 `--version` 快速检查
-  （`Managed Pi smoke test returned version …`），通过之后才写 `current-version`（临时文件 + rename）。
+  （返回的版本号与预期一致），通过之后才写 `current-version`（临时文件 + rename）。
   所以「装坏一半」的概率比想象中低，我们的握手只需要验 **RPC**（`--mode rpc` + `get_state`）。
 - **并发有锁**：更新时锁住 `install/update`（proper-lockfile）。我们不要自己再造一把锁，
   撞上就提示「已经在更新中」。
@@ -159,12 +159,12 @@ Pi              1.5.2 → 1.6.0（有新版）      [检查更新] [升级 Pi]
    `pi update` 这几种参数），不能靠 Core 自觉；否则等于给一条任意命令执行的路子。
 
 前两条建议用一次**完全隔离**的实跑确认：把 `~/.pi/agent`（不含 `sessions`）复制到
-`work/smoke/pi-home`，用 `PI_MANAGED_INSTALL_ROOT` 指过去跑 `pi update --self`，
+`work/check/pi-home`，用 `PI_MANAGED_INSTALL_ROOT` 指过去跑 `pi update --self`，
 观察是否有提问、以及对 `settings.json` / `models.json` 的改动。约 150 MB 复制 + 一次下载。
 
 ## 四点六、隔离实跑的结果（2026-11-22，已验证）
 
-把 `~/.pi/agent`（不含 `sessions`/`compact-backups`/`web-search-cache`）复制到 `work/smoke/pi-home`，
+把 `~/.pi/agent`（不含 `sessions`/`compact-backups`/`web-search-cache`）复制到 `work/check/pi-home`，
 用复制出来的 `bin/pi-launcher.js` 跑 `pi update --self`，标准输入接 `/dev/null`（模拟没有终端）。
 两种环境各跑一次：
 

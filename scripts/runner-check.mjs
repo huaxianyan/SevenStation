@@ -1,11 +1,11 @@
-// Execution proxy smoke: Core -> named pipe -> proxy (user session) -> Pi, really sending one message to the model.
+// Execution proxy check: Core -> named pipe -> proxy (user session) -> Pi, really sending one message to the model.
 //
 // Prerequisite: Core and the proxy are both running with the same SEVENSTATION_RUNNER_PIPE.
 // Use Node 22 (the one in pi-node): the node 20 on PATH has no global WebSocket and fails with ReferenceError.
 // Sandbox setup (temp home, not 8787):
-//   SEVENSTATION_CORE_HOME=work\smoke\runner-home dotnet SevenStation.Core.dll --runner &
-//   SEVENSTATION_CORE_HOME=work\smoke\runner-home SEVENSTATION_LISTEN=http://127.0.0.1:8937 dotnet SevenStation.Core.dll &
-// Usage: node scripts/runner-smoke.mjs --port 8937 --home work\smoke\runner-home --cwd work\smoke\runner-cwd
+//   SEVENSTATION_CORE_HOME=work\check\runner-home dotnet SevenStation.Core.dll --runner &
+//   SEVENSTATION_CORE_HOME=work\check\runner-home SEVENSTATION_LISTEN=http://127.0.0.1:8937 dotnet SevenStation.Core.dll &
+// Usage: node scripts/runner-check.mjs --port 8937 --home work\check\runner-home --cwd work\check\runner-cwd
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -53,7 +53,7 @@ const textOf = (payload) => {
 };
 
 socket.onopen = () => {
-  socket.send(JSON.stringify({ type: 'new_conversation', cwd, title: '执行代理冒烟' }));
+  socket.send(JSON.stringify({ type: 'new_conversation', cwd, title: '执行代理检查' }));
 };
 
 socket.onmessage = (event) => {

@@ -9,10 +9,10 @@
 ```powershell
 pwsh -File scripts/dev-run.ps1
 # 想隔离会话记录（不污染真实会话）时：
-pwsh -File scripts/dev-run.ps1 -SessionDir work\smoke\sessions
+pwsh -File scripts/dev-run.ps1 -SessionDir work\check\sessions
 ```
 
-启动后可以用 `scripts/ui-smoke.mjs` 连上去检查界面。
+启动后可以用 `scripts/ui-check.mjs` 连上去检查界面。
 
 ## `start-center.ps1` / `stop-center.ps1`
 
@@ -36,13 +36,13 @@ pwsh -File scripts/install-autostart.ps1 -Status # 看现在什么状态
 pwsh -File scripts/install-autostart.ps1 -Remove # 卸掉
 ```
 
-## `ui-smoke.mjs`
+## `ui-check.mjs`
 
 用 CDP 驱动真实窗口跑一遍主链路：列表渲染 → 新建会话 → 发一条 prompt →
 看到流式状态 → 收尾生效 → 正文非空。失败时打印页面异常并以非零码退出。
 
 ```bash
-node scripts/ui-smoke.mjs --cwd work\smoke\ui-ws
+node scripts/ui-check.mjs --cwd work\check\ui-ws
 ```
 
 前置条件：应用已经用 `--remote-debugging-port=9222` 启动（`dev-run.ps1` 会做）。

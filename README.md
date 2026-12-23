@@ -99,7 +99,7 @@ installer/                    WiX 工程与安装包素材
 前端没有构建步骤，`dev-run.ps1` 会开 9222 调试端口：
 
 ```powershell
-node scripts/ui-smoke.mjs --cwd E:\tmp\sevenstation-smoke-ws    # 新建会话并真调一次模型
+node scripts/ui-check.mjs --cwd E:\tmp\sevenstation-check-ws    # 新建会话并真调一次模型
 ```
 
 整屏截图抓不到 WebView2 的画面，要看界面用 CDP 的 `Page.captureScreenshot`。日志在 `%LOCALAPPDATA%\SevenStation\logs\`，
