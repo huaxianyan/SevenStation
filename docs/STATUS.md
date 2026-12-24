@@ -1,5 +1,87 @@
 # 进度
 
+## STATUS-156：分支面板删除空工作区和只读限制说明（2026-12-24）
+
+用户在 Git 分支下拉面板指出两句冗余文案：「工作区是干净的。」与「只看不改：切分支、建分支请自己走命令。」。
+「没有改动」已经说明工作区状态，面板只展示分支与改动文件，不承担切分支、建分支的操作。
+
+- `501f538` 从 `wwwroot/app.js` 的 `renderGitPanel()` 删除两句说明，空改动时只保留「没有改动」。
+- `scripts/ui-tests/git-branch.test.js` 改为断言面板不再出现这两句。
+- `node scripts/ui-tests/git-branch.test.js` 与整套前端检查通过。
+- 冗余记录见 `E:\Dev\Skills\docs\verbosity-log.md`（2026-12-24）。v0.5.35 已发布且标签固定，本次修复随后续版本补入发布说明。
+
+## STATUS-155：工具调用步骤的展示适配（2026-12-24）
+
+Pi 的 extension 工具没有在 `STEP_KINDS`、`stepSummaryText`、`toolSections` 登记，调用时显示原始工具名、
+`+` 图标和 JSON 参数。补齐 7 个工具的界面展示，只改展示层，不动上游工具定义：
+
+- `codemode` 显示 `Codemode`，摘要显示脚本调用的工具与次数（识别不到时取代码第一行），
+  详情为 `调用的工具`、`代码`、`输出`。
+- `subagent`「分派子任务」、`sevenstation_delegate`「交给其他对话」、`source_check`「核对来源」、
+  `lsp_diagnostics`「检查代码」、`lsp_fix`「修复代码」、`get_search_content`「查看搜索结果」。
+  摘要按各自输入生成，详情展开为中文短字段；不展示 `responseId` 这类内部标识。
+- 新增 `scripts/ui-tests/tool-display.test.js`；整套前端检查通过。
+
+## STATUS-154：Android 软键盘回车键跟随发送 / 换行设置（2026-12-24）
+
+Android 客户端的输入框是普通 `textarea`，没有 `enterkeyhint`，输入法始终把它当成可换行输入，
+即使设置里选的是「发送」也只显示换行键。
+
+- `wwwroot/index.html` 的 `#input` 默认加 `enterkeyhint="send"`。
+- `wwwroot/app.js` 新增 `syncEnterKeyHint()`：按 `appearance.enterKey` 写入 `enterkeyhint`
+  （发送 → `send`，换行 → `enter`）；队列编辑按 Enter 保存，临时用 `send`。启动、原生设置下发
+  `__SSApplyAppearance`、页面设置切换、队列编辑开始 / 结束都会同步。
+- `scripts/ui-tests/enter-key.test.js` 增加软键盘动作键断言，覆盖两种模式、队列编辑与切回。
+
+验证：`npm --prefix scripts/ui-tests test` 全部通过。已重新打包 Seven Station Core 安装包。
+
+## STATUS-153：安装包中文化（2026-12-23）
+
+之前 Setup EXE 的 Burn 引导界面用默认英文 `HyperlinkTheme.wxl`；MSI 内嵌的 WixUI_Minimal 对话框虽然
+Package `Language="2052"`，但 `wix build` 不传 `-culture` 时仍选英文 WixUI 本地化。
+
+- 安装向导移除字母访问键和括号提示，保留文件占用时的重启提示。
+- 新增 `installer/zh-cn.wxl`（UTF-8 BOM，`Culture="zh-cn"`，64 项，键与 WiX 5.0.2
+  `HyperlinkTheme.wxl` 一一对应），两份 `Bundle.wxs` 的 `bal:WixStandardBootstrapperApplication`
+  加 `LocalizationFile="$(var.LocalizationFile)"`。
+- `scripts/build-installer-center.ps1`、`scripts/build-installer-client.ps1` 给 Bundle 传
+  `-d "LocalizationFile=$root/installer/zh-cn.wxl"`；给 MSI 的 `wix build` 加 `-culture zh-cn`，
+  选用 WiX UI 扩展自带的 `WixUI_zh-CN.wxl`（按钮、向导页、ErrorDlg 均中文）。
+- 许可正文 `installer/license.rtf` 原本已是中文，不需要改。
+- 验证：用 `wix burn extract -oba` 解开两个 Setup EXE，`thm.wxl` 都是带 BOM 的同一份中文资源
+  （64 条）；MSI 的 Control 表（WelcomeEulaDlg 等）为中文。两份安装包已重打，未在真机安装。
+
+## STATUS-152：同版本重打 / 文件版本倒挂的升级丢组件（2026-12-23）
+
+同 `<Version>` 的两份安装包互相覆盖（公开包用 10.0.405 的运行时，本机用 10.0.403 重打），
+或者装一份带更低 FileVersion 文件的新包，会出现卸载旧产品时删掉文件、新产品又跳过这些组件：
+运行时 DLL 缺失导致服务起不来超时 1603；反向甚至跳过带 `ServiceInstall` 的 `CoreExecutable`，
+安装返回 0 但服务不存在。两份包本身都完整（见 `work/issue1.md`）。
+
+**根因**：MSI 在 `CostFinalize` 按 KeyFile 的 FileVersion 判断组件是否已装，与产品 `<Version>` 无关；
+组件被标为已装后跳过文件（以及同组件的 `ServiceInstall`），旧产品随后卸载又把文件删掉。
+
+**已否决的改法**：把 `MajorUpgrade` 的 `RemoveExistingProducts` 排到 `CostInitialize` 前（临时 home 探针
+确实能绕过），但 ICE27 报标准动作位置非法，属不受支持的排程，未采用。
+也试过置空 File.Version：已有高版本 PE 文件仍胜过无版本文件，同样无效。
+
+**最终改法**（`installer/center/SevenStation.Core.wxs`、`installer/client/SevenStation.wxs`）：
+- 保持标准 `MajorUpgrade AllowSameVersionUpgrades`（`RemoveExistingProducts` 仍在 1401）。
+- 新增 Type 51 自定义动作 `ForceOverwriteFiles`，在 `NOT REMOVE` 时把会话属性 `REINSTALLMODE` 设为 `amus`，
+  排在 `CostInitialize` 前（序号 799 < 800）。`a` 强制复制所有文件、忽略 FileVersion 比较；`m/u/s` 保留原有
+  注册表与快捷方式重写。Burn 5.0.2 会给 MSI 命令行传 `REINSTALLMODE=muso/vmuso`，命令行属性压过 MSI
+  Property 表，所以必须用执行期自定义动作覆盖（已核对 `src/burn/engine/msiengine.cpp`）。
+  同版本重打与降级都会因此重新落地全部文件与 `ServiceInstall`。
+- 探针（`work/msi-probe/`，perUser MSI，高 FileVersion→低 FileVersion 同版本升级）验证：
+  基线在 `CostFinalize` 报 `Disallowing installation ... higher versioned keyfile`，文件消失、退出码 0；
+  加上 `ForceOverwriteFiles` 并以命令行 `REINSTALLMODE=vomus` 模拟 Burn 后，低版本文件成功覆盖、退出码 0。
+  `File KeyPath=no` 的组件方案也可行，但需重写所有产物组件，未采用。
+
+两份安装包已用现有发布产物重新打包（`scripts/build-installer-center.ps1 -SkipPublish`、
+`scripts/build-installer-client.ps1 -SkipBuild`），产物在 `dist/`；`wix msi validate` 不再报 ICE27，
+只剩原有的快捷方式 ICE38/43。未在真机覆盖安装（遵守生产隔离），未改 SDK 版本与六处版本号。
+
+
 ## STATUS-151：模型重试提示一直留到本轮结束（2026-12-22）
 
 用户反馈「模型没有响应，正在重试」的卡片出现后一直不消失，并持续被放到对话最底端。
@@ -1005,7 +1087,7 @@ Pi 留的口子是扩展上下文的 `ctx.reload()`（`types.d.ts:347`，「Relo
   右键的不是当前对话也能改，只发 `rename_conversation`，不动界面上的标题。
   菜单复用 `.ctx-menu` 样式，Esc / 滚动 / 失焦收起。
 
-验证：`work/smoke/reload-probe.ps1` + `reload-probe.mjs`（隔离 Core，`PI_CODING_AGENT_DIR` 指临时目录），
+验证：`work/check/reload-probe.ps1` + `reload-probe.mjs`（隔离 Core，`PI_CODING_AGENT_DIR` 指临时目录），
 往临时 skills 目录加一个 skill，右键刷新后 `list_commands` 从 43 变 44、含 `skill:probe-skill`。PASS。
 前端 `scripts/ui-tests/session-menu.test.js`（6 组）。
 
@@ -1055,7 +1137,7 @@ Pi 留的口子是扩展上下文的 `ctx.reload()`（`types.d.ts:347`，「Relo
 - 刷完清单与刷新前一字不差时回一条 notice：「清单和上次一样。模型是在 magpie 里配的话，要等它写进 Pi 的 models.json 才会出现在这里。」
   别让人反复点。
 
-探针 `work/smoke/models-refresh-probe.ps1` + `models-probe.mjs`：临时 home + 非 8787 端口 + **`PI_CODING_AGENT_DIR`
+探针 `work/check/models-refresh-probe.ps1` + `models-probe.mjs`：临时 home + 非 8787 端口 + **`PI_CODING_AGENT_DIR`
 指到临时目录**（Pi 只认这个变量；`PI_AGENT_DIR` 是我们自己找安装目录用的），往临时 `models.json` 里加一个 provider
 再强制刷新。结果：不强制 19 个旧的，强制后 20 个含新模型，PASS。
 
@@ -1474,7 +1556,7 @@ Core 没有超时兜底，界面就只剩秒数在涨。
 - 版本号已改成 0.5.0，五处同号：`SevenStation.Core.csproj` 的 `<Version>`、Control 与 Desktop 的
   `Cargo.toml` 与 `tauri.conf.json`。
 - 发布说明 `docs/release-notes/v0.5.0.md` 已过门禁（23 行）；出包后按 `build/release/v<版本>.md` 的格式补构建信息表。
-- 发版前还要做：`node scripts/ui-smoke.mjs --cwd <目录>`（真调模型，客户端也要起来）、两个 MSI 出包、
+- 发版前还要做：`node scripts/ui-check.mjs --cwd <目录>`（真调模型，客户端也要起来）、两个 MSI 出包、
   在干净环境真装真卸。第 4 项这台机器做不了——它是用户的生产环境。
 - 发布物仍是**两个 Windows x64 安装程序**：`SevenStationCore-win-x64-0.5.0.msi`（含 Control）与
   `SevenStation-win-x64-0.5.0.msi`。都不做便携版。
@@ -1502,7 +1584,7 @@ Core 没有超时兜底，界面就只剩秒数在涨。
 - 界面：提示条与运行时卡片上的「升级」都发 `upgrade_pi`；过程沿用 `statusToast()`——
   同一张卡片从「正在升级…+转圈」翻成「已升级」，不弹第二个。升级期间按钮按住。
 
-验证（沙箱，`work/smoke` 里已清理）：假 launcher 走完「Core → 管道 → 代理 → 子进程」全程，
+验证（沙箱，`work/check` 里已清理）：假 launcher 走完「Core → 管道 → 代理 → 子进程」全程，
 确认参数是 `update --extensions`、`PATH` 首段是 pi-node；失败路径回的是 launcher 自己的报错。
 `scripts/ui-tests/upgrade-flow.test.js` 锁住「一张卡片翻面 / 重复点不重复发 / 失败说清还在哪个版本」。
 
@@ -1526,7 +1608,7 @@ Core 没有超时兜底，界面就只剩秒数在涨。
   提示条的「查看」先跳到运行时卡片；升级通道做好后换成「升级」。
 - 紫色 `--upd`（亮 `#7357e8` / 深 `#a78bfa`）只用在更新这条线上。
 
-验证：临时 home 起 8899（`work/smoke/upd-home`）跑 `node scripts/check-updates.mjs`，实测
+验证：临时 home 起 8899（`work/check/upd-home`）跑 `node scripts/check-updates.mjs`，实测
 Pi 1.5.2 → 1.6.0、TokenEconomizer 4a04fe4 → 1bfeccd、钉住的 `pi-smart-compact@v2ex-recovery`
 只报提交不比远程；界面用 CDP 截图核过亮/深两套。`scripts/ui-tests/updates-strip.test.js` 锁住
 「有更新才露 / 稍后只管这一次 / 没有更新不出声 / 文案不出现内部术语」。
@@ -1583,7 +1665,7 @@ Pi 1.5.2 → 1.6.0、TokenEconomizer 4a04fe4 → 1bfeccd、钉住的 `pi-smart-c
 
 ## STATUS-076：更新提示改为主界面可见 + 定期检查（原型 v2，2026-11-22）
 
-用户要求两点：一是 UI 文案别说「冒烟」这类内部词；二是检查更新不能纯手动，查到就要在主界面提示，
+用户要求两点：一是 UI 文案别说内部测试流程里的词；二是检查更新不能纯手动，查到就要在主界面提示，
 点一下直接升级（Pi 本体在输入框上方，扩展在侧栏「扩展」那一行）。
 
 - **检查节奏**：启动后 20 秒 + 每 6 小时，结果缓存；失败不提示，只在设置页写明原因；`PI_OFFLINE`/断网直接跳过。
@@ -1632,9 +1714,9 @@ pi-v2ex-quota 一致，pi-smart-compact 钉住被跳过（且其上游 `origin/v
 
 ## STATUS-073：隔离实跑 pi update（2026-11-22，未动产品代码）
 
-在 `work/smoke/pi-home`（真实 `~/.pi/agent` 的副本，不含 sessions）上跑 `pi update --self`，标准输入接 `/dev/null`：
+在 `work/check/pi-home`（真实 `~/.pi/agent` 的副本，不含 sessions）上跑 `pi update --self`，标准输入接 `/dev/null`：
 
-- 系统 node **v20** 在 PATH 上 → 失败（staging 冒烟报 `enableCompileCache` 不存在，那是 Node ≥ 22.8 的 API）；
+- 系统 node **v20** 在 PATH 上 → 失败（staging 阶段检查报 `enableCompileCache` 不存在，那是 Node ≥ 22.8 的 API）；
 - 把 pi-node **v22.23.3** 放 PATH 最前 → 34 秒成功，`1.5.2 → 1.6.0`，全程无提问。
 
 同时确认：`settings.json` / `models.json` md5 不变（1.6.0 唯一的迁移是 legacy apiKeys → `auth.json`，
@@ -1645,8 +1727,8 @@ pi-v2ex-quota 一致，pi-smart-compact 钉住被跳过（且其上游 `origin/v
 **最重要的一条**：升级过程用的是 **PATH 里的 node 与 npm**（`npm ci` 与 `.bin/pi.cmd`），
 不是我们平时起 Pi 用的那个绝对路径 node。升级时必须把 pi-node 目录塞进 PATH 最前面。
 
-细节与命令见 `docs/research/updates-2026-11.md` 的四点六节；日志留在 `work/smoke/exp-ok.log` 与
-`work/smoke/exp-node20-fail.log`（已忽略，不进库）。
+细节与命令见 `docs/research/updates-2026-11.md` 的四点六节；日志留在 `work/check/exp-ok.log` 与
+`work/check/exp-node20-fail.log`（已忽略，不进库）。
 
 ## STATUS-072：技能、扩展、Pi 自身的版本与升级（调研，2026-11-22）
 
@@ -2009,7 +2091,7 @@ STATUS-058 那三条现在都做完了，可以装。
 **坑（血的）**：命名管道同步句柄上，挂着的阻塞读会把同一句柄上的写一起卡住——核心连上代理后
 `WriteLine` 直接死等，看着像「代理没收到」。两端都必须 `PipeOptions.Asynchronous`。
 
-**验证**：`node scripts/runner-smoke.mjs --port <非8787> --home <临时home> --cwd <目录>`
+**验证**：`node scripts/runner-check.mjs --port <非8787> --home <临时home> --cwd <目录>`
 （临时 home、临时管道名，Pi 用 `magpie/auto/deepseek-v4.1-flash`）。
 
 - 有代理：`✓ 代理链路通了，Pi 回了：收到`，代理日志里有 `起进程 …`。
@@ -2770,7 +2852,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
 
 - 按用户要求把项目搬到当前工作目录，仓库名与目录同名（均为 SevenStation），
   程序集、命名空间、exe、日志与界面品牌一并改名，避免同一产品留两个名字。
-- 验证：`dotnet build` 通过，`scripts/ui-smoke.mjs` 在改名后重跑通过；`git log` 保留原有提交。
+- 验证：`dotnet build` 通过，`scripts/ui-check.mjs` 在改名后重跑通过；`git log` 保留原有提交。
 - 记录：那次 `gdi32full.dll` 崩溃（`0xc0000409`）由用户指认为本机 MacType 注入所致，
   不是代码问题，已写进 `AGENTS.md` 的已知坑。
 
@@ -2783,7 +2865,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
   命令应答回发起连接、会话事件广播给所有连接。前端从 `chrome.webview` 桥换成 WebSocket。
 - 安全：Seven Station Core 默认只监听 `127.0.0.1:8787`；`/ws` 要令牌，令牌文件在 `%LOCALAPPDATA%\SevenStation.Core\token.txt`。
 - 验证（2026-11-17，真窗口 + CDP + 第二个 WebSocket 客户端）：
-  - `scripts/ui-smoke.mjs` 通过：连接状态「已连接」、新会话、流式、收尾、侧栏刷新。
+  - `scripts/ui-check.mjs` 通过：连接状态「已连接」、新会话、流式、收尾、侧栏刷新。
   - 第二个客户端 `list_sessions` 拿到同一份会话（1 条），`open_session` 拿到 3 条历史。
   - 桌面窗口里发一条消息，第二个客户端收到同一条 `text_delta` 与 `agent_settled`，key 一致。
   - 同一会话打开两次只产生 1 个 key，即一个子进程，满足单写者。
@@ -2817,7 +2899,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
   - 关掉 Seven Station Core（子进程一起没）再开，点开同一对话：109 ms 出历史，**没有**起任何 Pi 子进程。
   - 模型列表改为读缓存后，看历史的路径完全不碰 Pi。
   - 删除对话：侧栏 2 → 1，库里对应行与消息一起消失，Pi 那边文件保留。
-  - `scripts/ui-smoke.mjs` 通过（用量 `1.1% · 11k/1000k`）。
+  - `scripts/ui-check.mjs` 通过（用量 `1.1% · 11k/1000k`）。
 - 顺带修：`refresh_stats` 原来回的是整份状态，收尾时会用库里未写完的副本覆盖刚流式出来的内容；
   现在只回用量。SQLite 原生库有已知高危版本，已钉 `SQLitePCLRaw.bundle_e_sqlite3` 3.0.5。
 - 边界：旧的 170 条 Pi 会话不迁移，MA 从空库开始；对话不能重命名（标题自动取首句）。
@@ -2916,9 +2998,9 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
 - 设置里显示 Seven Station Core 对外地址，并标出「只本机能连」还是「局域网可连」。
 - 对话滚动往上翻时出现「回到最新」，新内容不会把位置顶走。
 
-## STATUS-015：冒烟脚本跟上界面
+## STATUS-015：快速检查脚本跟上界面
 
-- `scripts/ui-smoke.mjs` 之前靠按钮文案判断「正在跑」，改成看 `stop` 类；
+- `scripts/ui-check.mjs` 之前靠按钮文案判断「正在跑」，改成看 `stop` 类；
   新建会话后也不再等「线程出现」，而是等「换成新会话」——旧会话开着时线程本来就可见。
 - 工作区输入框不再禁用「开始」：目录检查只给提示，真正把关的是 Seven Station Core 建对话时的校验。
   禁用来禁去会跟人抢跑道，也让自动化脚本点不动。
@@ -2991,7 +3073,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
 - 版本号已改成 0.5.0，五处同号：`SevenStation.Core.csproj` 的 `<Version>`、Control 与 Desktop 的
   `Cargo.toml` 与 `tauri.conf.json`。
 - 发布说明 `docs/release-notes/v0.5.0.md` 已过门禁（23 行）；出包后按 `build/release/v<版本>.md` 的格式补构建信息表。
-- 发版前还要做：`node scripts/ui-smoke.mjs --cwd <目录>`（真调模型，客户端也要起来）、两个 MSI 出包、
+- 发版前还要做：`node scripts/ui-check.mjs --cwd <目录>`（真调模型，客户端也要起来）、两个 MSI 出包、
   在干净环境真装真卸。第 4 项这台机器做不了——它是用户的生产环境。
 - 发布物仍是**两个 Windows x64 安装程序**：`SevenStationCore-win-x64-0.5.0.msi`（含 Control）与
   `SevenStation-win-x64-0.5.0.msi`。都不做便携版。
@@ -3019,7 +3101,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
 - 界面：提示条与运行时卡片上的「升级」都发 `upgrade_pi`；过程沿用 `statusToast()`——
   同一张卡片从「正在升级…+转圈」翻成「已升级」，不弹第二个。升级期间按钮按住。
 
-验证（沙箱，`work/smoke` 里已清理）：假 launcher 走完「Core → 管道 → 代理 → 子进程」全程，
+验证（沙箱，`work/check` 里已清理）：假 launcher 走完「Core → 管道 → 代理 → 子进程」全程，
 确认参数是 `update --extensions`、`PATH` 首段是 pi-node；失败路径回的是 launcher 自己的报错。
 `scripts/ui-tests/upgrade-flow.test.js` 锁住「一张卡片翻面 / 重复点不重复发 / 失败说清还在哪个版本」。
 
@@ -3043,7 +3125,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
   提示条的「查看」先跳到运行时卡片；升级通道做好后换成「升级」。
 - 紫色 `--upd`（亮 `#7357e8` / 深 `#a78bfa`）只用在更新这条线上。
 
-验证：临时 home 起 8899（`work/smoke/upd-home`）跑 `node scripts/check-updates.mjs`，实测
+验证：临时 home 起 8899（`work/check/upd-home`）跑 `node scripts/check-updates.mjs`，实测
 Pi 1.5.2 → 1.6.0、TokenEconomizer 4a04fe4 → 1bfeccd、钉住的 `pi-smart-compact@v2ex-recovery`
 只报提交不比远程；界面用 CDP 截图核过亮/深两套。`scripts/ui-tests/updates-strip.test.js` 锁住
 「有更新才露 / 稍后只管这一次 / 没有更新不出声 / 文案不出现内部术语」。
@@ -3100,7 +3182,7 @@ Pi 1.5.2 → 1.6.0、TokenEconomizer 4a04fe4 → 1bfeccd、钉住的 `pi-smart-c
 
 ## STATUS-076：更新提示改为主界面可见 + 定期检查（原型 v2，2026-11-22）
 
-用户要求两点：一是 UI 文案别说「冒烟」这类内部词；二是检查更新不能纯手动，查到就要在主界面提示，
+用户要求两点：一是 UI 文案别说内部测试流程里的词；二是检查更新不能纯手动，查到就要在主界面提示，
 点一下直接升级（Pi 本体在输入框上方，扩展在侧栏「扩展」那一行）。
 
 - **检查节奏**：启动后 20 秒 + 每 6 小时，结果缓存；失败不提示，只在设置页写明原因；`PI_OFFLINE`/断网直接跳过。
@@ -3149,9 +3231,9 @@ pi-v2ex-quota 一致，pi-smart-compact 钉住被跳过（且其上游 `origin/v
 
 ## STATUS-073：隔离实跑 pi update（2026-11-22，未动产品代码）
 
-在 `work/smoke/pi-home`（真实 `~/.pi/agent` 的副本，不含 sessions）上跑 `pi update --self`，标准输入接 `/dev/null`：
+在 `work/check/pi-home`（真实 `~/.pi/agent` 的副本，不含 sessions）上跑 `pi update --self`，标准输入接 `/dev/null`：
 
-- 系统 node **v20** 在 PATH 上 → 失败（staging 冒烟报 `enableCompileCache` 不存在，那是 Node ≥ 22.8 的 API）；
+- 系统 node **v20** 在 PATH 上 → 失败（staging 阶段检查报 `enableCompileCache` 不存在，那是 Node ≥ 22.8 的 API）；
 - 把 pi-node **v22.23.3** 放 PATH 最前 → 34 秒成功，`1.5.2 → 1.6.0`，全程无提问。
 
 同时确认：`settings.json` / `models.json` md5 不变（1.6.0 唯一的迁移是 legacy apiKeys → `auth.json`，
@@ -3162,8 +3244,8 @@ pi-v2ex-quota 一致，pi-smart-compact 钉住被跳过（且其上游 `origin/v
 **最重要的一条**：升级过程用的是 **PATH 里的 node 与 npm**（`npm ci` 与 `.bin/pi.cmd`），
 不是我们平时起 Pi 用的那个绝对路径 node。升级时必须把 pi-node 目录塞进 PATH 最前面。
 
-细节与命令见 `docs/research/updates-2026-11.md` 的四点六节；日志留在 `work/smoke/exp-ok.log` 与
-`work/smoke/exp-node20-fail.log`（已忽略，不进库）。
+细节与命令见 `docs/research/updates-2026-11.md` 的四点六节；日志留在 `work/check/exp-ok.log` 与
+`work/check/exp-node20-fail.log`（已忽略，不进库）。
 
 ## STATUS-072：技能、扩展、Pi 自身的版本与升级（调研，2026-11-22）
 
@@ -3526,7 +3608,7 @@ STATUS-058 那三条现在都做完了，可以装。
 **坑（血的）**：命名管道同步句柄上，挂着的阻塞读会把同一句柄上的写一起卡住——核心连上代理后
 `WriteLine` 直接死等，看着像「代理没收到」。两端都必须 `PipeOptions.Asynchronous`。
 
-**验证**：`node scripts/runner-smoke.mjs --port <非8787> --home <临时home> --cwd <目录>`
+**验证**：`node scripts/runner-check.mjs --port <非8787> --home <临时home> --cwd <目录>`
 （临时 home、临时管道名，Pi 用 `magpie/auto/deepseek-v4.1-flash`）。
 
 - 有代理：`✓ 代理链路通了，Pi 回了：收到`，代理日志里有 `起进程 …`。
@@ -4287,7 +4369,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
 
 - 按用户要求把项目搬到当前工作目录，仓库名与目录同名（均为 SevenStation），
   程序集、命名空间、exe、日志与界面品牌一并改名，避免同一产品留两个名字。
-- 验证：`dotnet build` 通过，`scripts/ui-smoke.mjs` 在改名后重跑通过；`git log` 保留原有提交。
+- 验证：`dotnet build` 通过，`scripts/ui-check.mjs` 在改名后重跑通过；`git log` 保留原有提交。
 - 记录：那次 `gdi32full.dll` 崩溃（`0xc0000409`）由用户指认为本机 MacType 注入所致，
   不是代码问题，已写进 `AGENTS.md` 的已知坑。
 
@@ -4300,7 +4382,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
   命令应答回发起连接、会话事件广播给所有连接。前端从 `chrome.webview` 桥换成 WebSocket。
 - 安全：Seven Station Core 默认只监听 `127.0.0.1:8787`；`/ws` 要令牌，令牌文件在 `%LOCALAPPDATA%\SevenStation.Core\token.txt`。
 - 验证（2026-11-17，真窗口 + CDP + 第二个 WebSocket 客户端）：
-  - `scripts/ui-smoke.mjs` 通过：连接状态「已连接」、新会话、流式、收尾、侧栏刷新。
+  - `scripts/ui-check.mjs` 通过：连接状态「已连接」、新会话、流式、收尾、侧栏刷新。
   - 第二个客户端 `list_sessions` 拿到同一份会话（1 条），`open_session` 拿到 3 条历史。
   - 桌面窗口里发一条消息，第二个客户端收到同一条 `text_delta` 与 `agent_settled`，key 一致。
   - 同一会话打开两次只产生 1 个 key，即一个子进程，满足单写者。
@@ -4334,7 +4416,7 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
   - 关掉 Seven Station Core（子进程一起没）再开，点开同一对话：109 ms 出历史，**没有**起任何 Pi 子进程。
   - 模型列表改为读缓存后，看历史的路径完全不碰 Pi。
   - 删除对话：侧栏 2 → 1，库里对应行与消息一起消失，Pi 那边文件保留。
-  - `scripts/ui-smoke.mjs` 通过（用量 `1.1% · 11k/1000k`）。
+  - `scripts/ui-check.mjs` 通过（用量 `1.1% · 11k/1000k`）。
 - 顺带修：`refresh_stats` 原来回的是整份状态，收尾时会用库里未写完的副本覆盖刚流式出来的内容；
   现在只回用量。SQLite 原生库有已知高危版本，已钉 `SQLitePCLRaw.bundle_e_sqlite3` 3.0.5。
 - 边界：旧的 170 条 Pi 会话不迁移，MA 从空库开始；对话不能重命名（标题自动取首句）。
@@ -4433,9 +4515,9 @@ Tauri 壳没接这个请求，点了就什么都不发生（指针变手、看�
 - 设置里显示 Seven Station Core 对外地址，并标出「只本机能连」还是「局域网可连」。
 - 对话滚动往上翻时出现「回到最新」，新内容不会把位置顶走。
 
-## STATUS-015：冒烟脚本跟上界面
+## STATUS-015：快速检查脚本跟上界面
 
-- `scripts/ui-smoke.mjs` 之前靠按钮文案判断「正在跑」，改成看 `stop` 类；
+- `scripts/ui-check.mjs` 之前靠按钮文案判断「正在跑」，改成看 `stop` 类；
   新建会话后也不再等「线程出现」，而是等「换成新会话」——旧会话开着时线程本来就可见。
 - 工作区输入框不再禁用「开始」：目录检查只给提示，真正把关的是 Seven Station Core 建对话时的校验。
   禁用来禁去会跟人抢跑道，也让自动化脚本点不动。
