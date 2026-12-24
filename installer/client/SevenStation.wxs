@@ -19,7 +19,7 @@
       Language="2052"
       InstallerVersion="500">
 
-    <SummaryInformation Description="SevenStation 客户端：连上 Seven Station Core 看任务、下指令。" />
+    <SummaryInformation Description="Seven Station：连接 Seven Station Core，查看任务并发送指令。" />
 
     <!-- Close a running client before upgrading, otherwise the exe is in use and replacement is
          skipped. taskkill rather than a close message: the WebView2 browser process holds the
@@ -57,7 +57,7 @@
     <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已经装了更新的版本，请先卸载再装旧版。" Schedule="afterInstallValidate" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="此版本比已安装的版本旧，请先卸载当前版本后再安装。" Schedule="afterInstallValidate" />
     <MediaTemplate EmbedCab="yes" />
 
     <!-- The client is a WebView2 shell; without the runtime no window comes up. -->
@@ -72,7 +72,7 @@
                       Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
                       Name="pv" Type="raw" />
     </Property>
-    <Launch Condition="WEBVIEW2MACHINE OR WEBVIEW2USER" Message="这台机器没有 WebView2 运行时，客户端打不开。先装上 WebView2（微软官网的 Evergreen Runtime），再运行本安装程序。" />
+    <Launch Condition="WEBVIEW2MACHINE OR WEBVIEW2USER" Message="未检测到 WebView2 运行时，Seven Station 无法启动。请先安装 Microsoft Edge WebView2 Runtime（Evergreen 版），再运行此安装程序。" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="SevenStation" />
@@ -87,13 +87,13 @@
       <Shortcut Id="MenuShortcut" Name="Seven Station" Target="[#ClientExe]" WorkingDirectory="INSTALLFOLDER">
         <ShortcutProperty Key="System.AppUserModel.ID" Value="com.neko7ina.sevenstation.windows" />
       </Shortcut>
-      <Shortcut Id="DesktopShortcut" Name="SevenStation" Directory="DesktopFolder" Target="[#ClientExe]" WorkingDirectory="INSTALLFOLDER">
+      <Shortcut Id="DesktopShortcut" Name="Seven Station" Directory="DesktopFolder" Target="[#ClientExe]" WorkingDirectory="INSTALLFOLDER">
         <ShortcutProperty Key="System.AppUserModel.ID" Value="com.neko7ina.sevenstation.windows" />
       </Shortcut>
       <RemoveFolder Id="RemoveMenuShortcut" On="uninstall" />
     </Component>
 
-    <Feature Id="Main" Title="SevenStation 客户端" Level="1" AllowAbsent="no">
+    <Feature Id="Main" Title="Seven Station" Level="1" AllowAbsent="no">
       <ComponentRef Id="ClientExecutable" />
       <ComponentRef Id="Shortcuts" />
     </Feature>

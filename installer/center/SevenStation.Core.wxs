@@ -19,7 +19,7 @@
       Compressed="yes"
       InstallerVersion="500">
 
-    <SummaryInformation Description="Seven Station Core：为客户端提供对话与 Agent 服务。" />
+    <SummaryInformation Description="Seven Station Core：管理对话库与 Agent 子进程，为客户端提供服务。" />
 
     <!-- Kill anything still running before installing: Windows Installer skips a file that is
          in use, which means nothing was really installed. The service is stopped by
@@ -77,7 +77,7 @@
     <Icon Id="AppIcon" SourceFile="$(var.IconFile)" />
     <Property Id="ARPPRODUCTICON" Value="AppIcon" />
 
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="已经装了更新的版本，请先卸载再装旧版。" Schedule="afterInstallValidate" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="此版本比已安装的版本旧，请先卸载当前版本后再安装。" Schedule="afterInstallValidate" />
     <MediaTemplate EmbedCab="yes" />
 
     <StandardDirectory Id="ProgramFiles64Folder">
@@ -92,7 +92,7 @@
           Id="CoreService"
           Name="SevenStationCore"
           DisplayName="Seven Station Core"
-          Description="Seven Station Core：管对话库与 Agent 子进程，客户端连它。"
+          Description="Seven Station Core：管理对话库与 Agent 子进程，供客户端连接。"
           Type="ownProcess"
           Start="auto"
           ErrorControl="normal"

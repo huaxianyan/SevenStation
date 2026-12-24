@@ -1,5 +1,19 @@
 # 进度
 
+## STATUS-161：安装器中文文案整体审查（2026-12-24）
+
+用户反馈安装器中文文案读起来不自然，逐条审查了 Burn 本地化、两份 MSI 自定义文案、许可协议与开始菜单脚本。
+
+- `installer/zh-cn.wxl` 改写生硬直译：成功页的“安装成功完成/布局成功完成”等改为“安装完成/本地副本创建完成”等；
+  许可复选框改为“我接受许可协议中的条款”；取消确认、重启提示、文件占用、帮助文本与更新按钮同步改顺；
+  补齐 `PauseAutomaticUpdatesMessage`、`SystemRestorePointMessage` 等原先缺失、会回退到英文的状态文本。
+- 两份安装脚本的摘要、降级提示、Core 服务说明、WebView2 缺失提示统一改写；客户端桌面快捷方式与
+  Feature 标题由 `SevenStation` 改为 `Seven Station`。
+- `installer/license.rtf` 按统一命名与书面语重写，安装目录改为通用描述，去掉“中心”“接得上”等措辞。
+- 顺带修复 `installer/center/payload/open-page.cmd` 的令牌路径把 `\token.txt` 写成制表符 + `oken.txt` 的问题，
+  开始菜单快捷方式因此能找到 `%ProgramData%\SevenStation.Core\token.txt`；同时改顺缺少令牌时的提示。
+- 重新构建 Core 与客户端安装包，提取 `thm.wxl` 与 MSI 表核对文案生效；未在真机安装。
+
 ## STATUS-160：附件只报文件身份，不再自动读成文本（2026-12-24）
 
 用户指出浏览器里读不成文本的文件不该被拒绝发送，文件附件的本质是告诉模型有这个文件，
