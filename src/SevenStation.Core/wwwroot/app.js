@@ -1316,7 +1316,9 @@ function userNode(item) {
   const md = document.createElement('div');
   md.className = 'md';
   const refs = splitPromptFileRefs(item.text);
-  md.innerHTML = renderMarkdown(refs.body);
+  // 用户消息展示原文，不按 Markdown 解析：星号、标题、列表符号等字符都要原样保留。
+  md.textContent = refs.body;
+  decorateLinks(md);
   bubble.appendChild(md);
 
   if (item.echo) bubble.appendChild(sendStateNode(item));

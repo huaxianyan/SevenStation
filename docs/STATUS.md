@@ -1,5 +1,16 @@
 # 进度
 
+## STATUS-163：用户消息改为纯文本渲染（2026-12-24，0.5.35.2）
+
+用户消息原先经 `renderMarkdown()` 渲染，成对星号被 `renderInline()` 的 `\*[^*\n]+\*` 规则当成斜体吃掉，
+`S*E*` 显示成 `SE`、`a * b * c` 显示成 `a  b  c`，存储与发给模型的内容没变，但显示层静默改了用户原文。
+
+- `app.js` 的 `userNode()` 改为 `md.textContent = refs.body`，随后调用 `decorateLinks(md)`；
+  星号、`**`、反引号、标题/列表符号等全部按原文显示，尖括号不解析为标签。
+- `styles.css` 给用户气泡的 `.md` 加 `white-space: pre-wrap` 保留换行与空格；URL 与绝对路径仍然可点。
+- 新增 `scripts/ui-tests/user-message-plain.test.js` 锁住星号、Markdown 标记、换行、转义、链接与文件清单剥离；
+  整套前端测试通过。版本号同步升到 `0.5.35.2`（Cargo / Tauri 为 `0.5.35+2`）。
+
 ## STATUS-162：每次迭代递增版本号（2026-12-24）
 
 用户要求从现在起每次迭代都改版本号，避免同版本重打和安装问题；采用当前正式版后加第四段的开发版

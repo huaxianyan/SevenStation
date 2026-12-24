@@ -915,7 +915,7 @@ button { cursor: pointer; }
 
 .msg { display: flex; flex-direction: column; gap: 8px; }
 
-/* User messages: right-aligned bubble, separate from the assistant full-width text. The text brings its own paragraphs and <br />; pre-wrap would render the template indentation as blank lines. */
+/* User messages: right-aligned bubble, separate from the assistant full-width text. The body is plain text, so .md uses pre-wrap to keep user line breaks without parsing Markdown. */
 .msg.user {
   align-items: flex-end;
   margin: 6px 0 2px;
@@ -932,6 +932,8 @@ button { cursor: pointer; }
   white-space: normal;
   word-break: break-word;
 }
+
+.msg.user .md { white-space: pre-wrap; }
 
 .msg.user .md pre,
 .msg.user .md code {
