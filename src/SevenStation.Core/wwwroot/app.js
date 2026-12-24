@@ -7282,12 +7282,11 @@ function submitPrompt() {
 
   // Queued text never joins the thread; it is visible only in the pending panel. When idle the message is drawn immediately.
   if (!session.streaming) {
-    echoPrompt(
-      session,
-      text,
-      app.attachments.map((attachment) => attachment.dataUrl),
-      message.images || [],
-    );
+    const previewImages = app.attachments
+      .filter((attachment) => attachment.kind !== 'file')
+      .map((attachment) => attachment.dataUrl)
+      .filter(Boolean);
+    echoPrompt(session, composed.text, previewImages, message.images || []);
   }
 
   send(message);

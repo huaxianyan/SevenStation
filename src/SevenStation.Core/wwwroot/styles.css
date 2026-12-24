@@ -946,12 +946,12 @@ button { cursor: pointer; }
   color: var(--text-soft);
 }
 
-/* User images are uniform 88px cover tiles, aligned with the text and file chips. */
+/* User images are uniform 88px cover tiles, aligned with the file chips at the bubble's right edge. */
 .msg.user .images {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  justify-content: flex-start;
+  justify-content: flex-end;
   align-items: flex-start;
   margin-top: 8px;
 }
@@ -976,7 +976,7 @@ button { cursor: pointer; }
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  justify-content: flex-start;
+  justify-content: flex-end;
   margin-top: 8px;
 }
 

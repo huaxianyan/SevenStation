@@ -14,6 +14,16 @@ const { window, document } = boot(`
     app.attachments = list;
     renderAttachments();
   };
+  window.__submit = function (text, attachments) {
+    const session = makeSession('c-echo', { isStreaming: false }, [], 'E:/Dev/SevenStation');
+    app.byKey.set('c-echo', session);
+    app.currentKey = 'c-echo';
+    renderThread();
+    app.attachments = attachments;
+    el.input.value = text;
+    submitPrompt();
+    return session;
+  };
 `);
 
 const { ok, done } = checker();
@@ -201,10 +211,38 @@ const css = fs.readFileSync(
   ok(!document.querySelector('.ctx-menu'), '点 × 不会顺带打开路径菜单');
 }
 
+// ── While sending, files must not be drawn as broken image tiles and the file pills are already visible
+{
+  const image = {
+    kind: 'image',
+    name: '截图.png',
+    mimeType: 'image/png',
+    data: 'AAA',
+    dataUrl: 'data:image/png;base64,AAAA',
+  };
+  const file = { kind: 'file', name: 'README.md', path: 'E:\\Dev\\SevenStation\\README.md', size: 0, mimeType: '' };
+  const inline = { kind: 'file', name: 'note.txt', path: '', text: 'hello', size: 5, mimeType: 'text/plain' };
+  const session = window.__submit('发送中的附件', [image, file, inline]);
+  const echo = session.items.find((item) => item.echo);
+  ok(Boolean(echo), '发出后立即画出临时消息');
+  ok(echo.images.length === 1 && echo.images[0] === image.dataUrl, '临时消息只带图片预览，不带空文件 URL');
+
+  const bubble = document.querySelector('#threadInner .msg.user');
+  ok(Boolean(bubble), '临时消息已渲染进对话');
+  const imgs = [...bubble.querySelectorAll('.images img')];
+  ok(imgs.length === 1 && imgs[0].getAttribute('src') === image.dataUrl, '发送中只有真实图片显示为缩略格');
+  ok(imgs.every((img) => !/undefined$/.test(img.getAttribute('src') || '')), '发送中不出现破图');
+  const names = [...bubble.querySelectorAll('.msg-file-name')].map((node) => node.textContent);
+  ok(names.join(',') === 'README.md,note.txt', '发送中的文件已经显示成文件胶囊：' + names.join(','));
+  ok(!bubble.querySelector('.md').textContent.includes('需要读取这些文件'), '发送中也不把文件清单铺在正文里');
+
+  document.getElementById('threadInner').innerHTML = '';
+}
+
 // ── Layout choices locked to feedback (message B, left aligned)
 {
-  ok(/\.msg\.user \.images\s*\{[^}]*justify-content:\s*flex-start/.test(css), '消息图片从气泡左侧排');
-  ok(/\.msg-files\s*\{[^}]*justify-content:\s*flex-start/.test(css), '文件胶囊也从气泡左侧排');
+  ok(/\.msg\.user \.images\s*\{[^}]*justify-content:\s*flex-end/.test(css), '消息图片靠气泡右侧排');
+  ok(/\.msg-files\s*\{[^}]*justify-content:\s*flex-end/.test(css), '文件胶囊也靠气泡右侧排');
   ok(/\.msg\.user \.images img\s*\{[^}]*width:\s*88px;[^}]*height:\s*88px;[^}]*object-fit:\s*cover/.test(css), '消息图片是 88px 方形 cover 缩略格');
 }
 
