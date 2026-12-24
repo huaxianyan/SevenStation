@@ -1473,7 +1473,13 @@ const STEP_KINDS = {
   list_dir: { label: '列目录', icon: 'find' },
   web_search: { label: '搜索网页', icon: 'web' },
   fetch_content: { label: '打开网页', icon: 'web' },
-  get_search_content: { label: '读搜索结果', icon: 'web' },
+  get_search_content: { label: '查看搜索结果', icon: 'web' },
+  source_check: { label: '核对来源', icon: 'web' },
+  codemode: { label: 'Codemode', icon: 'term' },
+  subagent: { label: '分派子任务', icon: 'list' },
+  sevenstation_delegate: { label: '交给其他对话', icon: 'list' },
+  lsp_diagnostics: { label: '检查代码', icon: 'find' },
+  lsp_fix: { label: '修复代码', icon: 'edit' },
   todo: { label: '列计划', icon: 'list' },
   thinking: { label: '思考', icon: 'think' },
 };
@@ -1512,6 +1518,82 @@ function stepSummaryText(entry) {
 
   const block = entry.block || {};
   const args = block.args || {};
+  const name = String(block.name || '');
+
+  if (name === 'codemode') {
+    const calls = codemodeCallText(args.code, true);
+    if (calls) return { text: clipSummary(calls), mono: false };
+    const line = firstCodeLine(args.code);
+    if (line) return { text: clipSummary(flatSummary(line)), mono: true };
+  }
+
+  if (name === 'subagent') {
+    const tasks = Array.isArray(args.tasks) ? args.tasks : [];
+    const chain = Array.isArray(args.chain) ? args.chain : [];
+    let text = '';
+    if (tasks.length) {
+      const names = tasks.map((item) => (item && typeof item.agent === 'string' ? item.agent.trim() : '')).filter(Boolean);
+      text = `并行 ${tasks.length} 个` + (names.length ? ` · ${names.join('、')}` : '');
+    } else if (chain.length) {
+      const names = chain.map((item) => (item && typeof item.agent === 'string' ? item.agent.trim() : '')).filter(Boolean);
+      text = `依次 ${chain.length} 步` + (names.length ? ` · ${names.join(' → ')}` : '');
+    } else {
+      const agent = typeof args.agent === 'string' ? args.agent.trim() : '';
+      const task = flatSummary(args.task);
+      if (agent && task) text = `${agent} · ${task}`;
+      else if (task) text = task;
+      else if (agent) text = agent;
+    }
+    if (text) return { text: clipSummary(text), mono: false };
+  }
+
+  if (name === 'sevenstation_delegate') {
+    const target = typeof args.conversation === 'string' ? args.conversation.trim() : '';
+    const message = flatSummary(args.message);
+    if (target || message) {
+      return { text: clipSummary((target ? `「${target}」` : '') + (message ? (target ? ' · ' : '') + message : '')), mono: false };
+    }
+  }
+
+  if (name === 'source_check') {
+    const claim = flatSummary(args.claim);
+    if (claim) return { text: clipSummary(claim), mono: false };
+    const queries = Array.isArray(args.queries)
+      ? args.queries.filter((value) => typeof value === 'string').join('、')
+      : (typeof args.queries === 'string' ? args.queries : '');
+    if (queries.trim()) return { text: clipSummary(flatSummary(queries)), mono: false };
+  }
+
+  if (name === 'lsp_diagnostics') {
+    const paths = Array.isArray(args.paths)
+      ? args.paths.filter((value) => typeof value === 'string' && value.trim())
+      : (typeof args.paths === 'string' && args.paths.trim() ? [args.paths] : []);
+    const server = typeof args.server === 'string' ? args.server.trim() : '';
+    let base = '整个工作区';
+    if (paths.length) base = paths.map(shortenPath).join('、');
+    else if (typeof args.root === 'string' && args.root.trim()) base = shortenPath(args.root);
+    const text = server ? `${base} · ${server}` : base;
+    return { text: clipSummary(text), mono: Boolean(paths.length || args.root) };
+  }
+
+  if (name === 'lsp_fix') {
+    const fixPath = args.path || args.file_path;
+    if (typeof fixPath === 'string' && fixPath) {
+      const kind = typeof args.kind === 'string' ? args.kind.trim() : '';
+      return { text: clipSummary(shortenPath(fixPath) + (kind ? ` · ${kind}` : '')), mono: true };
+    }
+  }
+
+  if (name === 'get_search_content') {
+    const find = Array.isArray(args.findText)
+      ? args.findText.filter((value) => typeof value === 'string').join('、')
+      : (typeof args.findText === 'string' ? args.findText : '');
+    const query = find.trim() ? find : (typeof args.query === 'string' ? args.query : '');
+    if (query.trim()) return { text: clipSummary(flatSummary(query)), mono: true };
+    if (typeof args.url === 'string' && args.url.trim()) return { text: clipSummary(args.url.trim()), mono: true };
+    if (Number.isInteger(args.urlIndex) && args.urlIndex >= 0) return { text: `第 ${args.urlIndex + 1} 个来源`, mono: false };
+  }
+
   const path = args.path || args.file_path;
   if (typeof path === 'string' && path) return { text: shortenPath(path), mono: true };
 
@@ -1525,6 +1607,40 @@ function stepSummaryText(entry) {
   if (block.running) return { text: '进行中…', mono: false };
   if (block.isError) return { text: '出错', mono: false };
   return { text: '', mono: false };
+}
+
+function flatSummary(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function clipSummary(text, max = 90) {
+  return text.length > max ? text.slice(0, max) + '…' : text;
+}
+
+function firstCodeLine(code) {
+  for (const line of String(code || '').split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed) return trimmed;
+  }
+  return '';
+}
+
+function codemodeCallText(code, withTotal = false) {
+  const counts = new Map();
+  const pattern = /\btools\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*['"]([^'"]+)['"]\s*\])/g;
+  let match;
+  while ((match = pattern.exec(String(code || '')))) {
+    const name = match[1] || match[2];
+    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  if (!counts.size) return '';
+  let total = 0;
+  const parts = [];
+  for (const [name, count] of counts) {
+    total += count;
+    parts.push(count > 1 ? `${name} ${count} 次` : name);
+  }
+  return (withTotal ? `调用工具 ${total} 次：` : '') + parts.join('、');
 }
 
 function stepStateNode(entry) {
@@ -2157,6 +2273,77 @@ function toolSections(block) {
       add('结果', trimOutput(output));
       break;
     }
+    case 'get_search_content': {
+      const find = Array.isArray(args.findText) ? args.findText.join('、') : args.findText;
+      add('查找', find || args.query);
+      if (typeof args.url === 'string' && args.url) add('来源', args.url);
+      else if (Number.isInteger(args.urlIndex) && args.urlIndex >= 0) add('来源', `第 ${args.urlIndex + 1} 个来源`);
+      const offset = Number(args.offset) || 0;
+      const limit = Number(args.limit) || 0;
+      if (offset > 0 || limit > 0) {
+        const start = offset > 0 ? `从第 ${offset + 1} 个字符开始` : '从头开始';
+        add('位置', start + (limit > 0 ? `，最多读取 ${limit} 个字符` : ''));
+      }
+      add('结果', trimOutput(output));
+      break;
+    }
+    case 'source_check': {
+      add('说法', args.claim);
+      add('查询', Array.isArray(args.queries) ? args.queries.join('、') : args.queries);
+      add('结果', trimOutput(output));
+      break;
+    }
+    case 'codemode': {
+      add('调用的工具', codemodeCallText(args.code));
+      add('代码', trimOutput(args.code));
+      add('输出', trimOutput(output));
+      break;
+    }
+    case 'subagent': {
+      const tasks = Array.isArray(args.tasks) ? args.tasks : [];
+      const chain = Array.isArray(args.chain) ? args.chain : [];
+      const lines = (items) => items.map((item, index) => {
+        const entry = item || {};
+        const agent = typeof entry.agent === 'string' && entry.agent.trim() ? entry.agent.trim() : '未指定';
+        const task = typeof entry.task === 'string' ? entry.task : '';
+        const dir = typeof entry.cwd === 'string' && entry.cwd.trim() ? '\n   目录：' + entry.cwd : '';
+        return `${index + 1}. ${agent}：${task}${dir}`;
+      }).join('\n');
+      if (tasks.length) {
+        add('方式', `并行 ${tasks.length} 个`);
+        add('任务', lines(tasks));
+      } else if (chain.length) {
+        add('方式', `依次 ${chain.length} 步`);
+        add('任务', lines(chain));
+      } else {
+        add('执行者', args.agent);
+        add('任务', args.task);
+        add('目录', args.cwd);
+      }
+      add('结果', trimOutput(output));
+      break;
+    }
+    case 'sevenstation_delegate': {
+      add('对话', args.conversation);
+      add('内容', args.message);
+      add('回复', trimOutput(output));
+      break;
+    }
+    case 'lsp_diagnostics': {
+      const paths = Array.isArray(args.paths) ? args.paths : (typeof args.paths === 'string' ? [args.paths] : []);
+      if (paths.length) add('路径', paths.join('\n'));
+      else if (typeof args.root === 'string') add('路径', args.root);
+      add('服务', args.server);
+      add('结果', trimOutput(output));
+      break;
+    }
+    case 'lsp_fix': {
+      add('文件', path);
+      add('操作', lspFixAction(args.kind));
+      add('写入', args.write ? '是' : '否');
+      add('结果', trimOutput(output));
+      break;
+    }
     case 'fetch_content': {
       add('地址', args.url || (args.urls ? [].concat(args.urls).join('\n') : ''));
       add('结果', trimOutput(output));
@@ -2215,6 +2402,13 @@ function appendSections(container, block) {
   }
 }
 
+function lspFixAction(kind) {
+  const value = typeof kind === 'string' ? kind.trim() : '';
+  if (!value || value === 'source.fixAll') return '自动修复';
+  if (value === 'source.organizeImports') return '整理导入';
+  return value;
+}
+
 const TOOL_LABELS = {
   read: '读',
   write: '写',
@@ -2224,7 +2418,13 @@ const TOOL_LABELS = {
   shell: 'bash',
   web_search: '搜索',
   fetch_content: '取网页',
-  get_search_content: '读搜索结果',
+  get_search_content: '查看搜索结果',
+  source_check: '核对来源',
+  codemode: 'Codemode',
+  subagent: '分派子任务',
+  sevenstation_delegate: '交给其他对话',
+  lsp_diagnostics: '检查代码',
+  lsp_fix: '修复代码',
   list_dir: '列目录',
   grep: '搜文件',
   glob: '找文件',
