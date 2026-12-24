@@ -1227,6 +1227,48 @@ function dropRetryNotice(session, key) {
   if (key === app.currentKey) renderThread(true);
 }
 
+/**
+ * The prompt carries file paths in a trailing "需要读取这些文件：" list because Pi takes text
+ * and images only. Split that list off for display so the bubble can draw file pills without
+ * changing what was sent; inline file contents stay in the text so no content is hidden.
+ */
+function splitPromptFileRefs(text) {
+  const source = String(text || '').replace(/\r\n/g, '\n');
+  const marker = '需要读取这些文件：\n';
+  const found = source.startsWith(marker) ? 0 : source.lastIndexOf('\n\n' + marker);
+  if (found < 0) return { body: source, files: [] };
+
+  const blockAt = found === 0 ? marker.length : found + 2 + marker.length;
+  const lines = source.slice(blockAt).split('\n');
+  const files = [];
+  for (const line of lines) {
+    if (!line.startsWith('- ')) return { body: source, files: [] };
+    const path = line.slice(2);
+    if (!path || !/[\\/]/.test(path) || path.includes('（无路径，内容如下）')) return { body: source, files: [] };
+    const parts = path.split(/[\\/]/).filter(Boolean);
+    files.push({ name: parts[parts.length - 1] || path, path });
+  }
+
+  return { body: found === 0 ? '' : source.slice(0, found), files };
+}
+
+function fileGlyph(className) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('class', className);
+  icon.setAttribute('aria-hidden', 'true');
+  const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  shape.setAttribute('d', 'M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5');
+  icon.appendChild(shape);
+  return icon;
+}
+
+function showPathMenuFor(anchor, path) {
+  if (!anchor || !path) return;
+  const rect = anchor.getBoundingClientRect();
+  showPathMenu(rect.left, rect.bottom + 6, path);
+}
+
 function userNode(item) {
   const wrapper = document.createElement('div');
   wrapper.className = 'msg user';
@@ -1236,7 +1278,8 @@ function userNode(item) {
   bubble.className = 'bubble';
   const md = document.createElement('div');
   md.className = 'md';
-  md.innerHTML = renderMarkdown(item.text);
+  const refs = splitPromptFileRefs(item.text);
+  md.innerHTML = renderMarkdown(refs.body);
   bubble.appendChild(md);
 
   if (item.echo) bubble.appendChild(sendStateNode(item));
@@ -1247,9 +1290,34 @@ function userNode(item) {
     for (const url of item.images) {
       const img = document.createElement('img');
       img.src = url;
+      img.alt = '';
+      img.dataset.zoom = '1';
       wrap.appendChild(img);
     }
     bubble.appendChild(wrap);
+  }
+
+  if (refs.files.length) {
+    const files = document.createElement('div');
+    files.className = 'msg-files';
+    for (const file of refs.files) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'msg-file';
+      chip.title = file.path;
+      chip.dataset.path = file.path;
+      const name = document.createElement('span');
+      name.className = 'msg-file-name';
+      name.textContent = file.name;
+      chip.append(fileGlyph('msg-file-icon'), name);
+      chip.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        showPathMenuFor(chip, file.path);
+      });
+      files.appendChild(chip);
+    }
+    bubble.appendChild(files);
   }
 
   wrapper.appendChild(bubble);
@@ -1310,9 +1378,10 @@ function turnNode(turn, session, isLast) {
 
   for (const block of images) {
     const img = document.createElement('img');
+    img.className = 'msg-image';
     img.src = block.url;
-    img.style.maxWidth = '280px';
-    img.style.borderRadius = '8px';
+    img.alt = '';
+    img.dataset.zoom = '1';
     assistant.appendChild(img);
   }
 
@@ -3977,18 +4046,13 @@ function renderAttachments() {
   app.attachments.forEach((attachment, index) => {
     const isFile = attachment.kind === 'file';
     const chip = document.createElement('div');
-    chip.className = 'attachment' + (isFile ? ' attachment-file' : '');
+    chip.className = 'attachment' + (isFile ? ' attachment-file' : ' is-image');
+    chip.setAttribute('role', 'button');
+    chip.tabIndex = 0;
 
     if (isFile) {
       // No thumbnail for a file; a page glyph says "document" in the same vocabulary as the file panel.
-      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      icon.setAttribute('viewBox', '0 0 16 16');
-      icon.setAttribute('class', 'attachment-icon');
-      icon.setAttribute('aria-hidden', 'true');
-      const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      shape.setAttribute('d', 'M4 2.5h5L12.5 6v7.5H4zM9 2.5V6h3.5');
-      icon.appendChild(shape);
-      chip.appendChild(icon);
+      chip.appendChild(fileGlyph('attachment-icon'));
     } else {
       const img = document.createElement('img');
       img.src = attachment.dataUrl;
@@ -4007,12 +4071,33 @@ function renderAttachments() {
     remove.title = isFile ? '移除这个文件' : '移除这张图';
     remove.setAttribute('aria-label', isFile ? '移除这个文件' : '移除这张图');
     remove.innerHTML = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 3l6 6M9 3l-6 6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" /></svg>';
-    remove.addEventListener('click', () => {
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
       app.attachments.splice(index, 1);
       renderAttachments();
     });
     chip.appendChild(label);
     chip.appendChild(remove);
+
+    const activate = () => {
+      if (isFile) {
+        if (attachment.path) showPathMenuFor(chip, attachment.path);
+        else previewInlineFile(attachment);
+      } else {
+        openImageZoom(attachment.dataUrl);
+      }
+    };
+    chip.addEventListener('click', (event) => {
+      if (event.target.closest('.attachment-remove')) return;
+      event.stopPropagation();
+      activate();
+    });
+    chip.addEventListener('keydown', (event) => {
+      if (event.target !== chip) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      activate();
+    });
     el.attachments.appendChild(chip);
   });
 }
@@ -7325,6 +7410,74 @@ function showPathMenu(x, y, path) {
   pathMenu = node;
 }
 
+function previewInlineFile(attachment) {
+  closePathMenu();
+  closeModal();
+
+  const card = document.createElement('div');
+  card.className = 'modal';
+  const title = document.createElement('h3');
+  title.textContent = attachment.name || '未命名文件';
+  card.appendChild(title);
+  const preview = document.createElement('pre');
+  preview.className = 'modal-text-preview';
+  preview.textContent = attachment.text || '';
+  card.appendChild(preview);
+  const actions = document.createElement('div');
+  actions.className = 'modal-actions';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'ghost-btn';
+  close.textContent = '关闭';
+  close.addEventListener('click', closeModal);
+  actions.appendChild(close);
+  card.appendChild(actions);
+
+  el.modal.innerHTML = '';
+  el.modal.appendChild(card);
+  el.modal.hidden = false;
+}
+
+function openImageZoom(src) {
+  if (!src) return;
+  closePathMenu();
+  closeSessionMenu();
+  const existing = document.querySelector('.image-zoom');
+  if (existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.className = 'image-zoom';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'image-zoom-close';
+  close.title = '关闭';
+  close.setAttribute('aria-label', '关闭');
+  close.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
+  close.addEventListener('click', (event) => {
+    event.stopPropagation();
+    overlay.remove();
+  });
+
+  const image = document.createElement('img');
+  image.src = src;
+  image.alt = '';
+  image.addEventListener('click', (event) => event.stopPropagation());
+
+  overlay.append(close, image);
+  overlay.addEventListener('click', () => overlay.remove());
+  document.body.appendChild(overlay);
+}
+
+function closeImageZoom() {
+  const overlay = document.querySelector('.image-zoom');
+  if (!overlay) return false;
+  overlay.remove();
+  return true;
+}
+
 /**
  * Context menu on a sidebar conversation: "refresh" makes that conversation Pi re-read
  * agents / skills / prompts / extensions (no Core restart after editing AGENTS.md or a
@@ -7454,6 +7607,11 @@ window.addEventListener('blur', () => {
 });
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
+  if (closeImageZoom()) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   const had = pathMenu || sessionMenu;
   closePathMenu();
   closeSessionMenu();
@@ -7477,20 +7635,10 @@ document.addEventListener('click', (event) => {
     return;
   }
 
-  if (event.target.matches('.msg .md img, .attachment img')) {
-    const overlay = document.createElement('div');
-    overlay.className = 'image-zoom';
-    const image = document.createElement('img');
-    image.src = event.target.src;
-    overlay.appendChild(image);
-    overlay.addEventListener('click', () => overlay.remove());
-    document.body.appendChild(overlay);
+  const zoomTarget = event.target.closest('img[data-zoom], .msg .md img');
+  if (zoomTarget) {
     event.preventDefault();
-    return;
-  }
-
-  if (event.target.classList.contains('image-zoom')) {
-    event.target.remove();
+    openImageZoom(zoomTarget.src);
   }
 });
 

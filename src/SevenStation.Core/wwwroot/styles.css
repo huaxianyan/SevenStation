@@ -946,21 +946,107 @@ button { cursor: pointer; }
   color: var(--text-soft);
 }
 
+/* User images are uniform 88px cover tiles, aligned with the text and file chips. */
 .msg.user .images {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
+  gap: 4px;
+  justify-content: flex-start;
+  align-items: flex-start;
+  margin-top: 8px;
 }
 
 .msg.user .images img {
-  max-width: 220px;
-  max-height: 180px;
-  border-radius: 10px;
+  display: block;
+  width: 88px;
+  height: 88px;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  border-radius: 8px;
   border: 1px solid var(--border);
+  background: var(--card);
+  cursor: zoom-in;
+}
+
+.msg.user .images img:hover { filter: brightness(.95); }
+
+/* File references travel in the prompt text; the UI shows them as pills under the images. */
+.msg-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.msg-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 9px 4px 5px;
+  border: 1px solid var(--bubble-user-inner-line);
+  border-radius: var(--radius-pill);
+  background: var(--bubble-user-inner);
+  color: var(--text-dim);
+  font-size: calc(12px * var(--fs-ui));
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.msg-file:hover {
+  border-color: var(--border-strong);
+  background: color-mix(in oklab, var(--bubble-user-inner) 70%, var(--card));
+}
+
+.msg-file-icon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 3px;
+  box-sizing: border-box;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  border-radius: 5px;
+  background: color-mix(in oklab, var(--accent) 10%, transparent);
+  color: var(--accent);
+}
+
+.msg-file-name {
+  min-width: 0;
+  max-width: 196px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .msg.assistant { align-items: stretch; }
+
+.msg.assistant .msg-image {
+  display: block;
+  align-self: flex-start;
+  width: auto;
+  height: auto;
+  max-width: min(280px, 100%);
+  max-height: 280px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  cursor: zoom-in;
+}
+
+.msg .md img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
 
 .md { min-width: 0; word-break: break-word; font-size: calc(15.5px * var(--fs-body)); line-height: 1.8; }
 .md > :first-child { margin-top: 0; }
@@ -2011,10 +2097,40 @@ body.dragging .composer-box {
 }
 
 .image-zoom img {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  max-width: calc(100vw - 64px);
+  max-height: calc(100vh - 64px);
+  object-fit: contain;
   border-radius: 8px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, .35);
+  cursor: default;
+}
+
+.image-zoom-close {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  cursor: pointer;
+}
+
+.image-zoom-close:hover { background: rgba(255, 255, 255, .26); }
+
+.image-zoom-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
 }
 
 .files {
@@ -2478,7 +2594,22 @@ body.dragging .composer-box {
   background: var(--panel);
   font-size: calc(12px * var(--fs-ui));
   color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+  transition: background .12s ease, box-shadow .12s ease;
 }
+
+.attachment:hover {
+  background: var(--active);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.attachment:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.attachment.is-image { cursor: zoom-in; }
 
 .attachment img {
   width: 22px;
@@ -2903,6 +3034,21 @@ body.dragging .composer-box {
   font-size: calc(12.5px * var(--fs-ui));
   color: var(--text-dim);
   white-space: pre-wrap;
+}
+
+.modal-text-preview {
+  margin: 0;
+  max-height: 52vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: calc(12px * var(--fs-ui));
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .modal input[type="text"] {

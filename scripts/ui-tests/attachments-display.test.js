@@ -1,0 +1,186 @@
+// Attachment display after feedback: message B (uniform tiles + file pills, all left aligned)
+// and composer A (lightweight chips with preview / path menu). Only display changes; the prompt
+// text sent to Pi stays the same.
+const fs = require('node:fs');
+const path = require('node:path');
+const { boot, checker } = require('./boot');
+
+const { window, document } = boot(`
+  window.__split = splitPromptFileRefs;
+  window.__user = userNode;
+  window.__turn = turnNode;
+  window.__paint = renderAttachments;
+  window.__attachments = function (list) {
+    app.attachments = list;
+    renderAttachments();
+  };
+`);
+
+const { ok, done } = checker();
+const click = (node) => node.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+const key = (node, value) => {
+  const event = new window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true });
+  node.dispatchEvent(event);
+  return event;
+};
+
+const css = fs.readFileSync(
+  path.join(__dirname, '..', '..', 'src', 'SevenStation.Core', 'wwwroot', 'styles.css'),
+  'utf8',
+);
+
+// ── Prompt file list is parsed for display only
+{
+  const text = '看这两个文件\n\n需要读取这些文件：\n- E:\\Dev\\SevenStation\\README.md\n- D:\\My Docs\\说明 书.txt';
+  const split = window.__split(text);
+  ok(split.body === '看这两个文件', '气泡正文去掉文件清单');
+  ok(split.files.length === 2, '两条文件路径被拆出来');
+  ok(split.files[0].name === 'README.md' && split.files[0].path === 'E:\\Dev\\SevenStation\\README.md', '文件名取路径末段');
+  ok(split.files[1].name === '说明 书.txt', '带空格的文件名完整保留');
+
+  const only = window.__split('需要读取这些文件：\n- C:\\a\\b.txt');
+  ok(only.body === '' && only.files.length === 1, '只发文件时正文为空、胶囊还在');
+
+  const inline = '看这一份\n\n需要读取这些文件：\n- note.txt（无路径，内容如下）\n```\nhello\n```';
+  const kept = window.__split(inline);
+  ok(kept.files.length === 0 && kept.body === inline.replace(/\r\n/g, '\n'), '内联文件内容原样留在正文，不吞掉');
+}
+
+// ── User bubble: tiles and file pills all start from the left edge of the bubble
+{
+  const text = '看看这几张图和两个文件\n\n需要读取这些文件：\n- E:\\Dev\\SevenStation\\docs\\README.md\n- E:\\Dev\\SevenStation\\src\\Foo.cs';
+  const node = window.__user({
+    id: 'u1',
+    kind: 'user',
+    text,
+    images: ['data:image/png;base64,AAA', 'data:image/png;base64,BBB'],
+  });
+  document.body.appendChild(node);
+
+  ok(node.querySelector('.md').textContent.includes('看看这几张图和两个文件'), '原话仍在');
+  ok(!node.querySelector('.md').textContent.includes('需要读取这些文件'), '正文里不再显示文件清单字样');
+  ok(!node.querySelector('.md').textContent.includes('README.md'), '文件路径不再以正文行出现');
+
+  const images = node.querySelectorAll('.images img');
+  ok(images.length === 2, '两张图片都画成缩略格');
+  ok([...images].every((img) => img.dataset.zoom === '1'), '图片都带点击放大标记');
+  ok(node.querySelectorAll('.msg-file').length === 2, '两个文件画成胶囊');
+  const first = node.querySelector('.msg-file');
+  ok(first.querySelector('.msg-file-name').textContent === 'README.md', '胶囊显示文件名');
+  ok(first.dataset.path === 'E:\\Dev\\SevenStation\\docs\\README.md', '胶囊保存完整路径');
+  ok(first.title === 'E:\\Dev\\SevenStation\\docs\\README.md', '悬停提示显示完整路径');
+
+  // File pill click opens the existing path menu (and does not get closed by the document click).
+  click(first);
+  const menu = document.querySelector('.ctx-menu');
+  ok(Boolean(menu), '点文件胶囊打开路径菜单');
+  ok([...menu.querySelectorAll('.ctx-item')].map((item) => item.textContent).includes('复制路径'), '路径菜单里有操作项');
+  click(document.body);
+  ok(!document.querySelector('.ctx-menu'), '点别处收起路径菜单');
+
+  // Image click opens the viewer; close button / Esc / backdrop all close it.
+  click(images[0]);
+  let zoom = document.querySelector('.image-zoom');
+  ok(Boolean(zoom) && zoom.querySelector('img').src.endsWith('AAA'), '点用户消息里的图片打开查看器');
+  const close = zoom.querySelector('.image-zoom-close');
+  ok(Boolean(close), '查看器有关闭按钮');
+  click(close);
+  ok(!document.querySelector('.image-zoom'), '关闭按钮能关闭查看器');
+
+  click(images[1]);
+  const esc = key(document, 'Escape');
+  ok(!document.querySelector('.image-zoom') && esc.defaultPrevented, 'Esc 关闭查看器');
+
+  click(images[0]);
+  zoom = document.querySelector('.image-zoom');
+  click(zoom);
+  ok(!document.querySelector('.image-zoom'), '点查看器背景能关闭');
+
+  node.remove();
+}
+
+// ── Assistant image block keeps its aspect ratio and has a height cap
+{
+  const turn = {
+    items: [
+      { id: 'u2', kind: 'user', text: '问题', images: [], ts: 1000 },
+      { id: 'a2', kind: 'assistant', blocks: [{ type: 'image', url: 'data:image/png;base64,CCC' }], ts: 1100, endTs: 1200 },
+    ],
+  };
+  const node = window.__turn(turn, { streaming: false }, false);
+  document.body.appendChild(node);
+  const img = node.querySelector('img.msg-image');
+  ok(Boolean(img) && img.dataset.zoom === '1', '助手消息里的图片块可点开');
+  click(img);
+  ok(Boolean(document.querySelector('.image-zoom')), '助手图片打开查看器');
+  key(document, 'Escape');
+
+  const rule = css.match(/\.msg\.assistant \.msg-image\s*\{([^}]*)\}/);
+  ok(Boolean(rule) && /max-height:\s*280px/.test(rule[1]), '助手图片有高度上限');
+  ok(/\.msg\.assistant \.msg-image\s*\{[^}]*object-fit:\s*contain/.test(css), '助手图片保持比例');
+  node.remove();
+}
+
+// ── Composer chips: image preview, file path menu or inline preview, remove still only removes
+{
+  const calls = [];
+  window.__TAURI__ = {
+    core: {
+      invoke: (command, args) => {
+        calls.push([command, args]);
+        return Promise.resolve();
+      },
+    },
+  };
+
+  window.__attachments([
+    { kind: 'image', name: '截图.png', mimeType: 'image/png', data: 'AAA', dataUrl: 'data:image/png;base64,AAAA' },
+    { kind: 'file', name: 'README.md', path: 'E:\\Dev\\SevenStation\\README.md', size: 0, mimeType: '' },
+    { kind: 'file', name: 'note.txt', path: '', text: 'hello 世界', size: 10, mimeType: 'text/plain' },
+  ]);
+
+  const chips = document.querySelectorAll('#attachments .attachment');
+  ok(chips.length === 3, '三条附件都画出');
+  ok(chips[0].classList.contains('is-image'), '图片胶囊带图片标记');
+  ok(chips[1].querySelector('.attachment-icon'), '文件胶囊仍是图标');
+
+  // Image chip click opens the image, not the path menu.
+  click(chips[0]);
+  let zoom = document.querySelector('.image-zoom');
+  ok(Boolean(zoom) && zoom.querySelector('img').src.endsWith('AAAA'), '输入区图片胶囊点击看大图');
+  key(document, 'Escape');
+  ok(!document.querySelector('.image-zoom'), 'Esc 关闭输入区看大图');
+
+  // File chip with a path opens the shell path menu.
+  click(chips[1]);
+  let menu = document.querySelector('.ctx-menu');
+  ok(Boolean(menu), '输入区文件胶囊点击打开路径菜单');
+  const reveal = [...menu.querySelectorAll('.ctx-item')].find((item) => item.textContent === '打开所在目录');
+  ok(Boolean(reveal), '壳里提供打开所在目录');
+  click(reveal);
+  ok(calls.length === 1 && calls[0][0] === 'reveal_in_explorer', '菜单项调到 reveal_in_explorer');
+  ok(calls[0][1].path === 'E:\\Dev\\SevenStation\\README.md', '传的是完整路径');
+
+  // File without a path: inline content is readable instead of a dead click.
+  click(chips[2]);
+  ok(!document.querySelector('.ctx-menu'), '无路径文件不弹路径菜单');
+  ok(!document.getElementById('modal').hidden, '无路径文件打开内容预览');
+  ok(document.querySelector('.modal-text-preview').textContent === 'hello 世界', '预览显示内联内容');
+  click(document.querySelector('.modal-actions .ghost-btn'));
+  ok(document.getElementById('modal').hidden, '关闭内容预览');
+
+  // × removes the chip and must not open the viewer / menu.
+  click(chips[0].querySelector('.attachment-remove'));
+  ok(document.querySelectorAll('#attachments .attachment').length === 2, '× 只移除对应附件');
+  ok(!document.querySelector('.image-zoom'), '点 × 不会顺带打开大图');
+  ok(!document.querySelector('.ctx-menu'), '点 × 不会顺带打开路径菜单');
+}
+
+// ── Layout choices locked to feedback (message B, left aligned)
+{
+  ok(/\.msg\.user \.images\s*\{[^}]*justify-content:\s*flex-start/.test(css), '消息图片从气泡左侧排');
+  ok(/\.msg-files\s*\{[^}]*justify-content:\s*flex-start/.test(css), '文件胶囊也从气泡左侧排');
+  ok(/\.msg\.user \.images img\s*\{[^}]*width:\s*88px;[^}]*height:\s*88px;[^}]*object-fit:\s*cover/.test(css), '消息图片是 88px 方形 cover 缩略格');
+}
+
+done();
