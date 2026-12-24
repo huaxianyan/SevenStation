@@ -3705,12 +3705,7 @@ function renderGitPanel() {
 
   const files = Array.isArray(git.files) ? git.files : [];
   el.gitPanel.appendChild(makeGitSep(files.length ? files.length + ' 处改动' : '没有改动'));
-  if (!files.length) {
-    const empty = document.createElement('div');
-    empty.className = 'git-note';
-    empty.textContent = '工作区是干净的。';
-    el.gitPanel.appendChild(empty);
-  } else {
+  if (files.length) {
     files.slice(0, 12).forEach((file) => {
       const row = document.createElement('div');
       row.className = 'git-file';
@@ -3734,10 +3729,6 @@ function renderGitPanel() {
     }
   }
 
-  const note = document.createElement('div');
-  note.className = 'git-note';
-  note.textContent = '只看不改：切分支、建分支请自己走命令。';
-  el.gitPanel.appendChild(note);
 }
 
 let gitAsked = { key: '', at: 0 };

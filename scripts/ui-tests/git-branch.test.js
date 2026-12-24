@@ -102,7 +102,7 @@ ok(panelText.includes('feature/pinyin-editor'), '面板里列出当前分支名'
 ok(panelText.includes('main'), '面板里列出其它本地分支');
 ok(panelText.includes('1 处改动'), '面板里写了改动数');
 ok(panelText.includes('PinyinEditor.kt'), '面板里列出了改动文件');
-ok(panelText.includes('只看不改'), '面板里说明只读');
+ok(!panelText.includes('只看不改') && !panelText.includes('工作区是干净的'), '面板不重复写了空的说明');
 ok(!panelText.includes('最近提交'), '第一版不带最近提交');
 
 window.__toggle();   // 面板此刻是开着的，再点一下应该收起
