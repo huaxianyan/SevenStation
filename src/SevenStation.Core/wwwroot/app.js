@@ -1228,25 +1228,51 @@ function dropRetryNotice(session, key) {
 }
 
 /**
- * The prompt carries file paths in a trailing "需要读取这些文件：" list because Pi takes text
- * and images only. Split that list off for display so the bubble can draw file pills without
- * changing what was sent; inline file contents stay in the text so no content is hidden.
+ * The prompt carries files in a trailing "需要读取这些文件：" list because Pi takes text and
+ * images only. Split that list off for display so the bubble can draw the same file pills with
+ * or without a path; inline contents are kept on the file entry for the click preview.
  */
 function splitPromptFileRefs(text) {
   const source = String(text || '').replace(/\r\n/g, '\n');
   const marker = '需要读取这些文件：\n';
+  const inlineSuffix = '（无路径，内容如下）';
   const found = source.startsWith(marker) ? 0 : source.lastIndexOf('\n\n' + marker);
   if (found < 0) return { body: source, files: [] };
 
   const blockAt = found === 0 ? marker.length : found + 2 + marker.length;
   const lines = source.slice(blockAt).split('\n');
   const files = [];
-  for (const line of lines) {
+  let index = 0;
+  while (index < lines.length) {
+    const line = lines[index];
     if (!line.startsWith('- ')) return { body: source, files: [] };
-    const path = line.slice(2);
-    if (!path || !/[\\/]/.test(path) || path.includes('（无路径，内容如下）')) return { body: source, files: [] };
-    const parts = path.split(/[\\/]/).filter(Boolean);
-    files.push({ name: parts[parts.length - 1] || path, path });
+    const reference = line.slice(2);
+
+    if (reference.endsWith(inlineSuffix)) {
+      const name = reference.slice(0, -inlineSuffix.length);
+      if (!name || lines[index + 1] !== '```') return { body: source, files: [] };
+      index += 2;
+      const content = [];
+      let closed = false;
+      while (index < lines.length) {
+        if (lines[index] === '```' &&
+            (index + 1 === lines.length || lines[index + 1].startsWith('- '))) {
+          closed = true;
+          index += 1;
+          break;
+        }
+        content.push(lines[index]);
+        index += 1;
+      }
+      if (!closed) return { body: source, files: [] };
+      files.push({ name, path: '', text: content.join('\n') });
+      continue;
+    }
+
+    if (!reference || !/[\\/]/.test(reference)) return { body: source, files: [] };
+    const parts = reference.split(/[\\/]/).filter(Boolean);
+    files.push({ name: parts[parts.length - 1] || reference, path: reference });
+    index += 1;
   }
 
   return { body: found === 0 ? '' : source.slice(0, found), files };
@@ -1304,8 +1330,8 @@ function userNode(item) {
       const chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'msg-file';
-      chip.title = file.path;
-      chip.dataset.path = file.path;
+      chip.title = file.path || file.name;
+      if (file.path) chip.dataset.path = file.path;
       const name = document.createElement('span');
       name.className = 'msg-file-name';
       name.textContent = file.name;
@@ -1313,7 +1339,8 @@ function userNode(item) {
       chip.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        showPathMenuFor(chip, file.path);
+        if (file.path) showPathMenuFor(chip, file.path);
+        else previewInlineFile(file);
       });
       files.appendChild(chip);
     }

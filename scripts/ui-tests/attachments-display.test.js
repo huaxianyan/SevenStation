@@ -43,7 +43,13 @@ const css = fs.readFileSync(
 
   const inline = '看这一份\n\n需要读取这些文件：\n- note.txt（无路径，内容如下）\n```\nhello\n```';
   const kept = window.__split(inline);
-  ok(kept.files.length === 0 && kept.body === inline.replace(/\r\n/g, '\n'), '内联文件内容原样留在正文，不吞掉');
+  ok(kept.files.length === 1 && kept.body === '看这一份', '内联文件也被拆出来');
+  ok(kept.files[0].name === 'note.txt' && kept.files[0].path === '' && kept.files[0].text === 'hello', '内联文件名与内容都保留');
+
+  const mixed = '一起看\n\n需要读取这些文件：\n- E:\\Dev\\SevenStation\\README.md\n- note.txt（无路径，内容如下）\n```\nhello\n```\n- data.json（无路径，内容如下）\n```\n{"a":1}\n```';
+  const both = window.__split(mixed);
+  ok(both.body === '一起看' && both.files.length === 3, '有路径与无路径文件可以混在一起');
+  ok(both.files[0].path === 'E:\\Dev\\SevenStation\\README.md' && both.files[1].text === 'hello' && both.files[2].text === '{"a":1}', '混排时各自的路径与内容没有串位');
 }
 
 // ── User bubble: tiles and file pills all start from the left edge of the bubble
@@ -96,6 +102,25 @@ const css = fs.readFileSync(
   click(zoom);
   ok(!document.querySelector('.image-zoom'), '点查看器背景能关闭');
 
+  node.remove();
+}
+
+// ── Pathless inline file in a sent message: same pill, click previews its content
+{
+  const text = '文件内容\n\n需要读取这些文件：\n- note.sha256（无路径，内容如下）\n```\n839ca4d0b8c2f3495fae990b193cfdc6b4449b8358f9885ad265d9ba7753103e\n\n```';
+  const node = window.__user({ id: 'u-inline', kind: 'user', text, images: [] });
+  document.body.appendChild(node);
+
+  ok(!node.querySelector('.md').textContent.includes('需要读取这些文件'), '无路径文件也不把清单留在正文');
+  ok(!node.querySelector('.md').textContent.includes('839ca4d0'), '内联内容收进文件胶囊的预览里');
+  const chip = node.querySelector('.msg-file');
+  ok(Boolean(chip) && chip.querySelector('.msg-file-name').textContent === 'note.sha256', '无路径文件也画成文件胶囊');
+  ok(!chip.dataset.path, '无路径胶囊不伪造路径');
+  click(chip);
+  ok(!document.getElementById('modal').hidden, '点无路径文件打开内容预览');
+  ok(document.querySelector('.modal-text-preview').textContent.includes('839ca4d0b8c2f3495fae990b193cfdc6b4449b8358f9885ad265d9ba7753103e'), '预览里是文件原文');
+  click(document.querySelector('.modal-actions .ghost-btn'));
+  ok(document.getElementById('modal').hidden, '关闭无路径文件预览');
   node.remove();
 }
 
