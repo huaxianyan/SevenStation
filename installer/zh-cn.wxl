@@ -4,7 +4,7 @@
   <String Id="Title" Value="[WixBundleName]" />
   <String Id="CheckingForUpdatesLabel" Value="正在检查更新" />
   <String Id="UpdateButton" Value="更新到 [WixStdBAUpdateAvailable] 版" />
-  <String Id="InstallHeader" Value="欢迎安装" />
+  <String Id="InstallHeader" Value="欢迎" />
   <String Id="InstallMessage" Value="安装程序将在本机安装 [WixBundleName]。单击“安装”继续，或单击“取消”退出。" />
   <String Id="InstallMessageOptions" Value="安装程序将在本机安装 [WixBundleName]。单击“安装”继续，单击“选项”更改安装位置，或单击“取消”退出。" />
   <String Id="InstallVersion" Value="版本 [WixBundleVersion]" />
