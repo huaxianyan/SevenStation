@@ -33,6 +33,9 @@ $cargo = Get-Content -Raw (Join-Path $project "Cargo.toml")
 $match = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"')
 if (-not $match.Success) { throw "找不到版本号：$project/Cargo.toml" }
 $version = $match.Groups[1].Value.Trim()
+# Cargo requires SemVer, so dev iterations live there as 0.5.35+1; the installer version
+# Windows sees is the four-part 0.5.35.1, matching Core csproj and Android.
+$version = $version -replace '\+(\d+)$', '.$1'
 Write-Host "版本 $version"
 
 if (-not $SkipBuild) {

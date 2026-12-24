@@ -1,7 +1,7 @@
 import java.util.Properties
 
 // Kept next to the version in Seven Station Core's csproj; the build scripts compare the two.
-val androidVersion = "0.5.35"
+val androidVersion = "0.5.35.1"
 
 plugins {
     id("com.android.application")
@@ -32,12 +32,22 @@ android {
         applicationId = "com.neko7ina.sevenstation.android"
         minSdk { version = release(26) }
         targetSdk { version = release(37) }
-        // Derived from versionName so the two can never drift apart. The formula keeps the value
-        // above the historic hardcoded 50525 and increases monotonically across minor bumps.
+        // Derived from versionName so the two can never drift apart. Official x.y.z builds use
+        // the patch slot itself; dev x.y.z.N builds use its 01..99 range, so each iteration
+        // installs over the previous one and the next official version still upgrades them.
         versionName = androidVersion
-        versionCode = androidVersion.split(".")
-            .map { it.toInt() }
-            .let { (major, minor, patch) -> major * 1_000_000 + minor * 10_000 + patch * 100 }
+        versionCode = run {
+            val parts = androidVersion.split(".")
+            val (major, minor, patch) = parts.take(3).map { it.toInt() }
+            val base = major * 1_000_000 + minor * 10_000 + patch * 100
+            if (parts.size == 3) {
+                base
+            } else {
+                val iteration = parts[3].toInt()
+                require(iteration in 1..99) { "版本第四段要在 1..99：$androidVersion" }
+                base + iteration
+            }
+        }
 
         // easyTier ships arm64 only; a 32-bit device would fail in System.loadLibrary instead of
         // degrading, so the other ABIs are cut rather than packaged half-working.
