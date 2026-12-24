@@ -1,5 +1,6 @@
 // Files and images both attach, and each reaches Pi the right way: images as image blocks,
-// files as a path Pi can read. Paste, drop and the picker all go through the same entry point.
+// files by path, or by name and metadata when the browser hides the path. Paste, drop and the
+// picker all go through the same entry point.
 const { boot, checker } = require('./boot');
 
 const { document, window } = boot(`
@@ -52,19 +53,22 @@ ok(withPath.text === undefined, '有路径时不读内容');
 window.__addPaths(['E:\\Dev\\SevenStation\\src\\Foo.cs']);
 ok(app.attachments.filter((a) => a.path).length === 1, '同一个路径加两次只留一条');
 
-// ── 无路径的文本文件：读内容
+// ── 无路径的文本文件：照样作为文件附件，不自动读内容
 const textFile = new window.File(['hello 世界'], 'note.txt', { type: 'text/plain' });
 await window.__addFiles([textFile], []);
-const inlined = app.attachments[app.attachments.length - 1];
-ok(inlined.kind === 'file', '无路径的文本文件也进附件');
-ok(inlined.path === '', '它没有路径');
-ok(inlined.text === 'hello 世界', '内容被读出来');
+const pathless = app.attachments[app.attachments.length - 1];
+ok(pathless.kind === 'file', '无路径的文本文件也进附件');
+ok(pathless.path === '', '它没有路径');
+ok(pathless.text === undefined, '无路径文件不自动把内容读进附件');
+ok(pathless.size === textFile.size && pathless.mimeType === 'text/plain', '保留大小与类型');
 
-// ── 无路径的二进制：拒绝，不塞进消息
+// ── 无路径的二进制和超大文件：照常发送，不拒绝
 const before = app.attachments.length;
 const binary = new window.File([new Uint8Array([0, 1, 2, 3, 255])], 'x.bin', { type: 'application/octet-stream' });
-await window.__addFiles([binary], []);
-ok(app.attachments.length === before, '二进制文件不会被内联');
+const big = new window.File([new Uint8Array(300 * 1024).fill(65)], 'big.txt', { type: 'text/plain' });
+await window.__addFiles([binary, big], []);
+ok(app.attachments.length === before + 2, '二进制与超大文件也进入附件');
+ok(app.attachments[before].text === undefined && app.attachments[before + 1].text === undefined, '它们都不带正文内容');
 
 // ── 渲染：两种 chip 都在
 window.__paint();
@@ -84,8 +88,13 @@ ok(composed.images.length === 1, '只有图片进 images');
 ok(composed.images[0].type === 'image', '图片块的类型正确');
 ok(composed.text.startsWith('看看这个'), '原话还在最前面');
 ok(composed.text.includes('E:\\Dev\\SevenStation\\src\\Foo.cs'), '正文里带上文件路径');
-ok(composed.text.includes('hello'), '没有路径的文件把内容带上');
+ok(composed.text.includes('- note.txt（无路径，大小 5 B，类型 text/plain）'), '没有路径的文件带上文件名与信息');
+ok(!composed.text.includes('hello'), '没有路径的文件不自动内联内容');
 ok(!JSON.stringify(composed.images).includes('Foo.cs'), '文件没有混进 images');
+
+// ── 无路径且没有大小/类型时只留文件名
+const bare = window.__compose('', [{ kind: 'file', name: 'a.bin', path: '', size: 0, mimeType: '' }]);
+ok(bare.text === '需要读取这些文件：\n- a.bin（无路径）', '没有元信息时仍告诉模型有这个文件');
 
 // ── 只有图片时不改动正文
 const onlyImages = window.__compose('看图', [

@@ -1,6 +1,6 @@
-// Attachment display after feedback: message B (uniform tiles + file pills, all left aligned)
-// and composer A (lightweight chips with preview / path menu). Only display changes; the prompt
-// text sent to Pi stays the same.
+// Attachment display after feedback: message B (uniform tiles + file pills, right aligned)
+// and composer A (lightweight chips with system open / path menu). Files are references only;
+// the prompt tells the model what file exists instead of inlining its text.
 const fs = require('node:fs');
 const path = require('node:path');
 const { boot, checker } = require('./boot');
@@ -60,6 +60,12 @@ const css = fs.readFileSync(
   const both = window.__split(mixed);
   ok(both.body === '一起看' && both.files.length === 3, '有路径与无路径文件可以混在一起');
   ok(both.files[0].path === 'E:\\Dev\\SevenStation\\README.md' && both.files[1].text === 'hello' && both.files[2].text === '{"a":1}', '混排时各自的路径与内容没有串位');
+
+  const refOnly = '看文件\n\n需要读取这些文件：\n- report.pdf（无路径，大小 2 KB，类型 application/pdf）\n- bare.bin（无路径）';
+  const refs = window.__split(refOnly);
+  ok(refs.files.length === 2 && refs.files[0].name === 'report.pdf' && refs.files[0].path === '', '只有文件信息的引用也能拆出来');
+  ok(refs.files[0].text === null && refs.files[0].detail === '大小 2 KB，类型 application/pdf', '保留大小与类型信息');
+  ok(refs.files[1].name === 'bare.bin' && refs.files[1].detail === '', '没有元信息的引用也保留文件名');
 }
 
 // ── User bubble: tiles and file pills all start from the left edge of the bubble
@@ -115,7 +121,7 @@ const css = fs.readFileSync(
   node.remove();
 }
 
-// ── Pathless inline file in a sent message: same pill, click previews its content
+// ── Legacy pathless inline file in a sent message: same pill, click previews its content
 {
   const text = '文件内容\n\n需要读取这些文件：\n- note.sha256（无路径，内容如下）\n```\n839ca4d0b8c2f3495fae990b193cfdc6b4449b8358f9885ad265d9ba7753103e\n\n```';
   const node = window.__user({ id: 'u-inline', kind: 'user', text, images: [] });
@@ -131,6 +137,24 @@ const css = fs.readFileSync(
   ok(document.querySelector('.modal-text-preview').textContent.includes('839ca4d0b8c2f3495fae990b193cfdc6b4449b8358f9885ad265d9ba7753103e'), '预览里是文件原文');
   click(document.querySelector('.modal-actions .ghost-btn'));
   ok(document.getElementById('modal').hidden, '关闭无路径文件预览');
+  node.remove();
+}
+
+// ── Pathless file reference in a sent message: pill with metadata, no empty preview
+{
+  const text = '看看这个\n\n需要读取这些文件：\n- report.pdf（无路径，大小 2 KB，类型 application/pdf）';
+  const node = window.__user({ id: 'u-ref', kind: 'user', text, images: [] });
+  document.body.appendChild(node);
+
+  ok(node.querySelector('.md').textContent === '看看这个', '文件引用从正文里拆出来');
+  const chip = node.querySelector('.msg-file');
+  ok(Boolean(chip) && chip.querySelector('.msg-file-name').textContent === 'report.pdf', '文件引用画成胶囊');
+  click(chip);
+  const note = document.querySelector('.modal-message');
+  ok(Boolean(note) && note.textContent.includes('大小 2 KB，类型 application/pdf'), '点开显示文件信息');
+  ok(note.textContent.includes('没有本机路径'), '说明模型只收到文件信息');
+  ok(!document.querySelector('.modal-text-preview'), '不画空的内容预览');
+  click(document.querySelector('.modal-actions .ghost-btn'));
   node.remove();
 }
 
@@ -171,7 +195,7 @@ const css = fs.readFileSync(
   window.__attachments([
     { kind: 'image', name: '截图.png', mimeType: 'image/png', data: 'AAA', dataUrl: 'data:image/png;base64,AAAA' },
     { kind: 'file', name: 'README.md', path: 'E:\\Dev\\SevenStation\\README.md', size: 0, mimeType: '' },
-    { kind: 'file', name: 'note.txt', path: '', text: 'hello 世界', size: 10, mimeType: 'text/plain' },
+    { kind: 'file', name: 'note.txt', path: '', size: 10, mimeType: 'text/plain' },
   ]);
 
   const chips = document.querySelectorAll('#attachments .attachment');
@@ -196,13 +220,16 @@ const css = fs.readFileSync(
   ok(calls.length === 1 && calls[0][0] === 'reveal_in_explorer', '菜单项调到 reveal_in_explorer');
   ok(calls[0][1].path === 'E:\\Dev\\SevenStation\\README.md', '传的是完整路径');
 
-  // File without a path: inline content is readable instead of a dead click.
+  // File without a path: show its metadata instead of pretending to read it.
   click(chips[2]);
   ok(!document.querySelector('.ctx-menu'), '无路径文件不弹路径菜单');
-  ok(!document.getElementById('modal').hidden, '无路径文件打开内容预览');
-  ok(document.querySelector('.modal-text-preview').textContent === 'hello 世界', '预览显示内联内容');
+  ok(!document.getElementById('modal').hidden, '无路径文件打开信息预览');
+  const note = document.querySelector('.modal-message');
+  ok(Boolean(note) && note.textContent.includes('大小 10 B') && note.textContent.includes('类型 text/plain'), '信息里带大小与类型');
+  ok(note.textContent.includes('没有本机路径'), '说明没有本机路径');
+  ok(!document.querySelector('.modal-text-preview'), '没有内容时不画空预览框');
   click(document.querySelector('.modal-actions .ghost-btn'));
-  ok(document.getElementById('modal').hidden, '关闭内容预览');
+  ok(document.getElementById('modal').hidden, '关闭文件信息');
 
   // × removes the chip and must not open the viewer / menu.
   click(chips[0].querySelector('.attachment-remove'));
@@ -239,7 +266,7 @@ const css = fs.readFileSync(
   document.getElementById('threadInner').innerHTML = '';
 }
 
-// ── Layout choices locked to feedback (message B, left aligned)
+// ── Layout choices locked to feedback (message B, right aligned)
 {
   ok(/\.msg\.user \.images\s*\{[^}]*justify-content:\s*flex-end/.test(css), '消息图片靠气泡右侧排');
   ok(/\.msg-files\s*\{[^}]*justify-content:\s*flex-end/.test(css), '文件胶囊也靠气泡右侧排');

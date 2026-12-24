@@ -1230,7 +1230,7 @@ function dropRetryNotice(session, key) {
 /**
  * The prompt carries files in a trailing "需要读取这些文件：" list because Pi takes text and
  * images only. Split that list off for display so the bubble can draw the same file pills with
- * or without a path; inline contents are kept on the file entry for the click preview.
+ * or without a path; legacy inline contents stay on the entry for the click preview.
  */
 function splitPromptFileRefs(text) {
   const source = String(text || '').replace(/\r\n/g, '\n');
@@ -1267,6 +1267,17 @@ function splitPromptFileRefs(text) {
       if (!closed) return { body: source, files: [] };
       files.push({ name, path: '', text: content.join('\n') });
       continue;
+    }
+
+    const noPathAt = reference.lastIndexOf('（无路径');
+    if (noPathAt > 0 && reference.endsWith('）')) {
+      const name = reference.slice(0, noPathAt);
+      if (!/[\\/]/.test(name)) {
+        const detail = reference.slice(noPathAt + 4, -1).replace(/^，/, '');
+        files.push({ name, path: '', text: null, detail });
+        index += 1;
+        continue;
+      }
     }
 
     if (!reference || !/[\\/]/.test(reference)) return { body: source, files: [] };
@@ -7200,13 +7211,19 @@ function markEchoesFailed(key) {
   }
 }
 
+function fileMetaText(attachment) {
+  const parts = [];
+  if (Number(attachment.size) > 0) parts.push('大小 ' + formatBytes(attachment.size));
+  if (attachment.mimeType) parts.push('类型 ' + attachment.mimeType);
+  return parts.join('，');
+}
+
 /**
  * Splits attachments into what the prompt can carry.
  *
  * Images become image blocks. Files cannot: Pi's prompt takes text and images only, so a file is
- * named in the text and Pi reads it with its own tools. That is also why a path is worth more than
- * the bytes - only the desktop shell can see one, and everything else falls back to inlining the
- * content when the file is small and textual.
+ * named in the text and Pi reads it with its own tools. A path is all Pi needs; without one the
+ * file is still named with its size and type so the model knows it exists.
  */
 function composePromptMessage(text, attachments) {
   const list = attachments || [];
@@ -7227,7 +7244,8 @@ function composePromptMessage(text, attachments) {
     if (attachment.path) {
       return '- ' + attachment.path;
     }
-    return '- ' + attachment.name + '（无路径，内容如下）\n```\n' + attachment.text + '\n```';
+    const detail = fileMetaText(attachment);
+    return '- ' + attachment.name + '（无路径' + (detail ? '，' + detail : '') + '）';
   });
 
   return {
@@ -7445,10 +7463,18 @@ function previewInlineFile(attachment) {
   const title = document.createElement('h3');
   title.textContent = attachment.name || '未命名文件';
   card.appendChild(title);
-  const preview = document.createElement('pre');
-  preview.className = 'modal-text-preview';
-  preview.textContent = attachment.text || '';
-  card.appendChild(preview);
+  if (typeof attachment.text === 'string') {
+    const preview = document.createElement('pre');
+    preview.className = 'modal-text-preview';
+    preview.textContent = attachment.text;
+    card.appendChild(preview);
+  } else {
+    const detail = attachment.detail || fileMetaText(attachment);
+    const note = document.createElement('div');
+    note.className = 'modal-message';
+    note.textContent = (detail ? detail + '\n' : '') + '没有本机路径，模型只会收到文件名与文件信息。';
+    card.appendChild(note);
+  }
   const actions = document.createElement('div');
   actions.className = 'modal-actions';
   const close = document.createElement('button');
@@ -7793,17 +7819,13 @@ async function prepareImage(file) {
   return { dataUrl: canvas.toDataURL(output, 0.9), mimeType: output };
 }
 
-/** Anything above this is not pasted into the message; the shell should hand Pi the path instead. */
-const MaxInlineFileBytes = 256 * 1024;
-
 /**
  * One entry point for paste, drop and the picker, so all three behave the same.
  *
  * Images become image blocks and travel with the prompt as before. Everything else is a file:
  * Pi's prompt takes text and images only, so a file is passed as its path and Pi reads it with
- * its own tools - that is why a path is worth much more than the bytes. Only the desktop shell
- * can see a path (the browser hides it), and for those the file falls back to its text content
- * when it is small and textual.
+ * its own tools. Only the desktop shell can see a path (the browser hides it); without one the
+ * prompt still names the file with its size and type, leaving how to handle it to the model.
  *
  * Paths may be supplied separately: the shell's native drop reports paths, the picker returns
  * them in order, while drag and drop inside a browser has none.
@@ -7812,7 +7834,6 @@ async function addFiles(files, paths) {
   const list = [...files];
   if (!list.length) return;
 
-  let rejected = 0;
   for (let index = 0; index < list.length; index += 1) {
     const file = list[index];
     const path = paths && paths[index] ? paths[index] : '';
@@ -7830,36 +7851,13 @@ async function addFiles(files, paths) {
       continue;
     }
 
-    if (path) {
-      app.attachments.push({
-        kind: 'file',
-        name: file.name || path.split(/[\\/]/).pop(),
-        path,
-        size: file.size,
-        mimeType: file.type || '',
-      });
-      continue;
-    }
-
-    // No path: the only way left is to carry the content itself.
-    const text = file.size <= MaxInlineFileBytes ? await readTextFile(file) : null;
-    if (text === null) {
-      rejected += 1;
-      continue;
-    }
-
     app.attachments.push({
       kind: 'file',
-      name: file.name || '未命名文件',
-      path: '',
-      text,
-      size: file.size,
+      name: file.name || (path ? path.split(/[\\/]/).pop() : '未命名文件'),
+      path,
+      size: file.size || 0,
       mimeType: file.type || '',
     });
-  }
-
-  if (rejected) {
-    toast('有 ' + rejected + ' 个文件读不成文本，浏览器里拿不到它们的路径；用桌面客户端拖动或选择可以把路径交给 Pi', 'warning');
   }
 
   renderAttachments();
@@ -7890,30 +7888,6 @@ function addPaths(paths) {
 
   renderAttachments();
   el.input.focus();
-}
-
-/** Text only. A file whose bytes are not valid UTF-8, or that looks binary, is not inlined. */
-async function readTextFile(file) {
-  // FileReader rather than File.arrayBuffer(): same result, and it is the older API that every
-  // browser still ships.
-  const bytes = await new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(new Uint8Array(reader.result));
-    reader.onerror = () => resolve(null);
-    reader.readAsArrayBuffer(file);
-  });
-  if (!bytes) return null;
-
-  // A NUL byte in the first kilobyte is a reliable binary signal for the formats we care about.
-  const probe = bytes.subarray(0, Math.min(bytes.length, 1024));
-  if (probe.includes(0)) return null;
-
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    // Not valid UTF-8: inlining it would put mojibake in the prompt.
-    return null;
-  }
 }
 
 /* ------------------------------------------------------------------ *
