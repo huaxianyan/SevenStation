@@ -209,7 +209,7 @@ public sealed class CenterHub
                     break;
 
                 case "refresh_stats":
-                    SendStats(Require(key, "对话标识"), sender);
+                    await SendStatsAsync(Require(key, "对话标识"), sender);
                     break;
 
                 case "git_status":
@@ -1741,14 +1741,36 @@ public sealed class CenterHub
         });
     }
 
-    private void SendStats(string id, CenterConnection sender)
+    private async Task SendStatsAsync(string id, CenterConnection sender)
     {
-        var conversation = RequireConversation(id);
+        RequireConversation(id);
+        Live? live;
+        lock (_gate)
+        {
+            _live.TryGetValue(id, out live);
+        }
+
+        if (live is not null && live.Session.IsRunning)
+        {
+            var data = await QueryLiveStatsAsync(live);
+            if (data is not null)
+            {
+                _store.SaveTurn(id, null, data, null);
+                Broadcast(new JsonObject
+                {
+                    ["type"] = "stats",
+                    ["key"] = id,
+                    ["data"] = data.DeepClone(),
+                });
+                return;
+            }
+        }
+
         sender.Send(new JsonObject
         {
             ["type"] = "stats",
             ["key"] = id,
-            ["data"] = Parse(conversation.Stats),
+            ["data"] = Parse(RequireConversation(id).Stats),
         });
     }
 
@@ -2098,27 +2120,34 @@ public sealed class CenterHub
         _ = RefreshLiveStatsAsync(live);
     }
 
-    private async Task RefreshLiveStatsAsync(Live live)
+    private async Task<JsonObject?> QueryLiveStatsAsync(Live live)
     {
         try
         {
             var stats = await live.Session.SendAsync(
                 new JsonObject { ["type"] = "get_session_stats" },
                 TimeSpan.FromSeconds(5));
-            if (Data(stats) is not { } data) return;
-            Broadcast(new JsonObject
-            {
-                ["type"] = "stats",
-                ["key"] = live.Conversation.Id,
-                ["data"] = data.DeepClone(),
-            });
+            return Data(stats);
         }
         catch (Exception error)
         {
             // Pi being busy during a long command is normal: back off 30s instead of logging a line on every throttle tick.
             live.StatsAskedAt = DateTimeOffset.UtcNow.AddSeconds(30);
             Log.Write($"对话 {live.Conversation.Id} 刷新用量失败：{error.Message}");
+            return null;
         }
+    }
+
+    private async Task RefreshLiveStatsAsync(Live live)
+    {
+        var data = await QueryLiveStatsAsync(live);
+        if (data is null) return;
+        Broadcast(new JsonObject
+        {
+            ["type"] = "stats",
+            ["key"] = live.Conversation.Id,
+            ["data"] = data.DeepClone(),
+        });
     }
     private async Task PersistTurnAsync(Live live)
     {

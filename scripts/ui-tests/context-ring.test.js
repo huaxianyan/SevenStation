@@ -55,4 +55,21 @@ ring.click();
 const text = [...document.querySelectorAll('#toasts .toast')].map((node) => node.textContent).join(' | ');
 ok(text.includes('18.5%') && text.includes('185k / 1000k'), '点击弹出具体数值：' + text);
 
+// Compaction leaves usage unknown until the next model response: clear the old value instead of keeping it.
+window.__session({ percent: 18.5, tokens: 185000, contextWindow: 1000000 });
+window.__render();
+window.__session({ percent: null, tokens: null, contextWindow: 1000000 });
+window.__render();
+ok(ring.hidden, '压缩后用量未知时圆环隐藏');
+ok(document.getElementById('ctxUsage').hidden, '压缩后用量未知时顶栏数字隐藏');
+ok(document.getElementById('ctxUsage').textContent === '', '压缩后不残留压缩前的百分比');
+window.__session({ percent: 40, tokens: 400000, contextWindow: 1000000 });
+window.__render();
+ok(!ring.hidden && !document.getElementById('ctxUsage').hidden, '下一轮拿到新用量后重新显示');
+
+// No usage data at all behaves the same way.
+window.__session(null);
+window.__render();
+ok(ring.hidden && document.getElementById('ctxUsage').hidden, '完全没有用量数据时保持隐藏');
+
 done();

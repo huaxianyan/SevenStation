@@ -1203,28 +1203,52 @@ function noticeNode(item) {
   return wrap;
 }
 
-function pushNotice(session, text, level) {
+function upsertNotice(session, slot, text, level) {
   if (!session || !text) return null;
-  const item = {
+  const item = session.items.find((entry) => entry.kind === 'notice' && entry.slot === slot);
+  if (item) {
+    item.text = text;
+    item.level = level || item.level;
+    item.ts = Date.now();
+    return item;
+  }
+  const created = {
     id: 'n' + session.seq++,
     kind: 'notice',
+    slot,
     level: level || 'error',
     text,
     ts: Date.now(),
   };
-  session.items.push(item);
-  return item;
+  session.items.push(created);
+  return created;
+}
+
+function pushNotice(session, text, level) {
+  return upsertNotice(session, 'error', text, level);
 }
 
 function retryNotice(session) {
-  return session.items.find((item) => item.kind === 'notice' && item.retry) || null;
+  return session.items.find((item) => item.kind === 'notice' && item.slot === 'retry') || null;
+}
+
+function dropNoticeSlots(session, key, slots) {
+  const wanted = new Set(slots);
+  let removed = false;
+  for (let index = session.items.length - 1; index >= 0; index -= 1) {
+    const item = session.items[index];
+    if (item.kind !== 'notice') continue;
+    const slot = item.slot || (item.retry ? 'retry' : 'error');
+    if (!wanted.has(slot)) continue;
+    session.items.splice(index, 1);
+    removed = true;
+  }
+  if (removed && key === app.currentKey) renderThread(true);
+  return removed;
 }
 
 function dropRetryNotice(session, key) {
-  const item = retryNotice(session);
-  if (!item) return;
-  session.items.splice(session.items.indexOf(item), 1);
-  if (key === app.currentKey) renderThread(true);
+  dropNoticeSlots(session, key, ['retry']);
 }
 
 /**
@@ -3960,6 +3984,8 @@ function renderContext() {
   const usage = session && session.stats && session.stats.contextUsage;
   if (!usage || usage.percent == null) {
     el.ctxUsage.hidden = true;
+    el.ctxUsage.textContent = '';
+    el.ctxUsage.removeAttribute('title');
     if (el.ctxRing) el.ctxRing.hidden = true;
     return;
   }
@@ -7089,6 +7115,7 @@ function echoPrompt(session, text, images, payloadImages) {
     state: 'sending',
   };
 
+  dropNoticeSlots(session, session.key, ['error']);
   session.items.push(item);
   session.streaming = true;
   session.sentAt = Date.now();
@@ -8546,6 +8573,7 @@ function onEvent(key, event) {
         }
       } else if (message.role === 'user') {
         session.raw.push(message);
+        dropNoticeSlots(session, key, ['error']);
 
         // Swap the echo for the real message in place: same bubble, only fade the ring, no flash.
         const echoAt = session.items.findIndex((entry) => entry.echo && entry.state === 'sending');
@@ -8645,13 +8673,8 @@ function onEvent(key, event) {
       const why = event.errorMessage ? '：' + event.errorMessage : '';
       const text = '模型没有响应，正在重试' + (max ? '（' + attempt + '/' + max + '）' : '') + why;
       toast(text, 'warning');
-      let item = retryNotice(session);
-      if (item) {
-        item.text = text;
-      } else {
-        item = pushNotice(session, text, 'warning');
-        if (item) item.retry = true;
-      }
+      dropNoticeSlots(session, key, ['error']);
+      const item = upsertNotice(session, 'retry', text, 'warning');
       if (item && key === app.currentKey) patchItem(item);
       break;
     }
@@ -8660,12 +8683,12 @@ function onEvent(key, event) {
       const item = retryNotice(session);
       if (!item) break;
       if (event.success || event.finalError === 'Retry cancelled') {
-        dropRetryNotice(session, key);
+        dropNoticeSlots(session, key, ['retry', 'error']);
         break;
       }
       const attempts = Number(event.attempt) || 0;
       const why = event.finalError ? '：' + event.finalError : '';
-      item.retry = false;
+      item.slot = 'error';
       item.level = 'error';
       item.text = '模型没有响应' + (attempts ? '，重试 ' + attempts + ' 次后仍然失败' : '') + why;
       if (key === app.currentKey) patchItem(item);
