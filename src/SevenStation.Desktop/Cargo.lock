@@ -3297,7 +3297,7 @@ dependencies = [
 
 [[package]]
 name = "sevenstation-desktop"
-version = "0.5.35+4"
+version = "0.5.36"
 dependencies = [
  "serde",
  "serde_json",

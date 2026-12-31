@@ -1,5 +1,15 @@
 # 进度
 
+## STATUS-166：发布 v0.5.36（2026-12-31）
+
+按用户要求发布正式版，把 v0.5.35 之后的迭代合并进 0.5.36。
+
+- 六处版本号从 `0.5.35.4` / `0.5.35+4` 改回正式三段式 `0.5.36`，两份 `Cargo.lock` 同步；Android `versionCode` 为 `53600`。
+- 新增页面正文 `docs/release-notes/v0.5.36.release.md` 与完整文档 `docs/release-notes/v0.5.36.md`，覆盖新对话选模型、附件展示、安装向导中文化、
+  扩展工具步骤、模型提示、压缩后上下文用量、用户消息纯文本、模型清单刷新、升级安装与 Android 回车键等全部改动。
+- 本地通过 `verify-release.py`、发布说明门禁、发布说明门禁自测、`dotnet build SevenStation.slnx`、整套前端检查与 Android 单元测试。
+- 通过 GitHub Actions 的 `Release` 工作流手动触发（`publish=true`）构建两个桌面安装包与 APK，校验后打 `v0.5.36` 标签并创建 Release。
+
 ## STATUS-165：新建对话页可选模型与思考等级（2026-12-31，0.5.35.4）
 
 Issue #2 的新需求：空白新对话页也显示模型与思考等级选择器，选好后发首条消息时一并生效。
