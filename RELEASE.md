@@ -10,6 +10,7 @@
 - Seven Station Control 不单独发：它打进 Seven Station Core 的 MSI（`docs/DECISIONS.md` D9），跟着一起装、一起卸。
 - 发布说明**一个版本一个文件**：`docs/release-notes/v<版本>.md`（两个包共用一份正文），
   过门禁：`python scripts/verify_release_notes.py --link-pattern '/blob/[^/\s]+/' docs/release-notes/v<版本>.md`
+- 涉及 issue 反馈的修复或功能更新：commit 信息必须引用对应编号，例如 `Refs #N` 或 `(#N)`，不要使用会自动关闭 issue 的 `Fixes` 关键字（用户明确要求关闭时除外）；页面正文 `v<版本>.release.md` 与完整文档 `v<版本>.md` 的对应条目在末尾用 `（Issue #N）` 标注，不写「详见」式链接或句内说明。同一 issue 可在多个相关条目重复标注，与 issue 无关的顺手改动不标注 issue 编号。
 - 发布前必须跑通：`dotnet build SevenStation.slnx`，以及
   `node scripts/ui-check.mjs --cwd <目录>`（Seven Station Core 与客户端先用 `scripts/dev-run.ps1` 起来）。
 
