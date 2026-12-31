@@ -7,6 +7,7 @@
 - commit 涉及 issue 反馈的修复或功能更新时引用对应编号，例如 `Refs #N` 或 `(#N)`，不使用会自动关闭 issue 的 `Fixes` 关键字（用户明确要求关闭时除外）。
 - 正式 Release 的页面正文 `docs/release-notes/v<版本>.release.md` 与完整文档 `docs/release-notes/v<版本>.md` 对应条目末尾用 `（Issue #N）` 标注，不写「详见」式链接或句内说明；同一 issue 可在多个相关条目重复标注，与 issue 无关的顺手改动不标注。
 - `scripts/verify_release_notes.py` 增加 `（Issue #N）` 格式门禁，`scripts/test_verify_release_notes.py` 补充对应回归用例；规则同步写入 `AGENTS.md` 与 `RELEASE.md`。
+- 按用户要求为已发布的 v0.5.36 发布说明补上 Issue #2 标注，并同步线上 Release 正文；标签、产物与构建信息保持不变。
 
 ## STATUS-166：发布 v0.5.36（2026-12-31）
 
