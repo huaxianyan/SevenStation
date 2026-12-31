@@ -8,7 +8,11 @@
 - 新增页面正文 `docs/release-notes/v0.5.36.release.md` 与完整文档 `docs/release-notes/v0.5.36.md`，覆盖新对话选模型、附件展示、安装向导中文化、
   扩展工具步骤、模型提示、压缩后上下文用量、用户消息纯文本、模型清单刷新、升级安装与 Android 回车键等全部改动。
 - 本地通过 `verify-release.py`、发布说明门禁、发布说明门禁自测、`dotnet build SevenStation.slnx`、整套前端检查与 Android 单元测试。
-- 通过 GitHub Actions 的 `Release` 工作流手动触发（`publish=true`）构建两个桌面安装包与 APK，校验后打 `v0.5.36` 标签并创建 Release。
+- 通过 GitHub Actions 的 `Release` 工作流手动触发（`publish=true`，run `52954899367`）构建两个桌面安装包与 APK，校验后打 `v0.5.36` 标签并创建 Release；标签指向提交 `41329e2`。
+- 下载发布资产复核：`SevenStationCore-Setup-0.5.36.exe`（46,159,303 字节，SHA-256 `62baf9cdca3c667899dbebeea5cba575b7d14e33584ca31baabe2b7ebc15e098`）、
+  `SevenStation-Setup-0.5.36.exe`（4,011,125 字节，SHA-256 `7b36b8dcddce7b02257631e13789eed21357d55b6ab8782b79ee3f22060d908a`）、
+  `SevenStation-Android-0.5.36.apk`（35,605,777 字节，SHA-256 `029b204f98e6eefab5f653bf4371c1da7d5a88ada29e58ea8fa4d4c22f55d10c`），
+  同名 `.sha256` 校验通过，APK 签名证书 SHA-256 指纹与上一版一致；Release 是最新发布，无草稿、无 prerelease、资产无显示标签。
 
 ## STATUS-165：新建对话页可选模型与思考等级（2026-12-31，0.5.35.4）
 
