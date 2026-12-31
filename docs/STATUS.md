@@ -1,5 +1,20 @@
 # 进度
 
+## STATUS-165：新建对话页可选模型与思考等级（2026-12-31，0.5.35.4）
+
+Issue #2 的新需求：空白新对话页也显示模型与思考等级选择器，选好后发首条消息时一并生效。
+
+- Core 的 `list_models` 不再要求带 `key`：没有会话时只返回缓存的模型清单、思考等级与默认值，不会为空白页启动 Pi；
+  `models` 响应统一附带 `defaults`（`lastModel` / `lastThinkingLevel`，没有时回落到 Pi 默认模型）。
+- `new_conversation` 支持可选的 `model` 与 `thinkingLevel`：写入新会话的模型与思考等级并同步为上一次使用设置；
+  不传时仍继承上一次使用的设置。
+- 前端空白新对话页也显示模型胶囊与思考等级下拉（`renderThinkingSelect()` 复用已用逻辑）；
+  无会话时选择先暂存在 `app.newChat`，不发 `set_model` / `set_thinking`，`startSession()` 建会话时随
+  `new_conversation` 发出。进入新对话或打开已有会话时清掉暂存；空白页的模型面板不显示刷新按钮（没有会话可向 Pi 刷新）。
+- 前端连接成功或回到空白新对话时发不带 `key` 的 `list_models`，取回缓存清单与默认值；`onModels()` 收到后重画空白页头部。
+- 新增 `scripts/ui-tests/new-chat-model.test.js`（暂存、首条消息带参、默认值、清理）；隔离 Core 探针验证了
+  无会话 `list_models`、带模型创建会话、后续会话继承以及默认值更新。整套前端测试通过。
+
 ## STATUS-164：Issue #2 两个缺陷修复（2026-12-24，0.5.35.3）
 
 - 提示卡片改为按槽位更新：错误卡片始终只有一张，同轮重复错误覆盖旧内容；重试开始替换错误卡片，

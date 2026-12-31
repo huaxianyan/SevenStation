@@ -139,6 +139,7 @@ function connect() {
     dropStaleStreaming();
     dropStaleToasts();
     app.models = null;
+    if (!app.currentKey) send({ type: 'list_models' });
 
     // After reconnecting, ask again for the conversation being viewed: otherwise the step freezes at the state it had when the connection dropped.
     if (app.currentKey) {
@@ -181,6 +182,9 @@ const app = {
   updDismissed: false,
   models: null,
   modelsAt: 0,
+  thinkingLevels: null,
+  modelDefaults: null,
+  newChat: { model: null, thinkingLevel: null },
   logTail: null,
   sessions: [],
   sessionRoot: '',
@@ -3106,6 +3110,34 @@ function schedule(itemId) {
 
 /* ---- Rendering: header and composer ---- */
 
+function resetNewChat() {
+  app.newChat = { model: null, thinkingLevel: null };
+}
+
+function renderThinkingSelect(levels, wanted) {
+  const capabilities = agentCapabilities();
+  const options = capabilities.thinkingLevels ? ((levels && levels.levels) || []) : [];
+  if (options.length <= 1) {
+    el.thinkingSelect.hidden = true;
+    return;
+  }
+  // The stored level may not be in the current model option list (happens after switching models); show it as it is.
+  const value = wanted || options[0];
+  const values = options.includes(value) ? options : [...options, value];
+  if (el.thinkingSelect.dataset.values !== values.join(',')) {
+    el.thinkingSelect.innerHTML = '';
+    for (const level of values) {
+      const option = document.createElement('option');
+      option.value = level;
+      option.textContent = level;
+      el.thinkingSelect.appendChild(option);
+    }
+    el.thinkingSelect.dataset.values = values.join(',');
+  }
+  el.thinkingSelect.value = value;
+  el.thinkingSelect.hidden = false;
+}
+
 function renderHeader() {
   const session = current();
   if (!session) {
@@ -3113,16 +3145,17 @@ function renderHeader() {
     el.sessionCwd.textContent = '';
     el.crumbSep.hidden = true;
     el.wsSelectText.textContent = baseName(app.lastCwd || app.activeCwd) || '选择工作区';
-    el.modelPill.hidden = true;
-    closeModelPanel();
+    renderModelPill();
     el.branchPill.hidden = true;
     closeGitPanel();
-    el.thinkingSelect.hidden = true;
+    const wanted = app.newChat.thinkingLevel || (app.modelDefaults && app.modelDefaults.thinkingLevel) || '';
+    renderThinkingSelect(app.thinkingLevels, wanted);
     el.compactBtn.hidden = true;
     el.ctxUsage.hidden = true;
     el.exportBtn.hidden = true;
     el.terminalBtn.hidden = true;
     el.filesBtn.hidden = true;
+    renderContext();
     return;
   }
 
@@ -3138,28 +3171,7 @@ function renderHeader() {
 
   renderModelPill();
   renderBranchPill();
-
-  const capabilities = agentCapabilities();
-  const levels = capabilities.thinkingLevels ? (session.levels && session.levels.levels) || [] : [];
-  if (levels.length > 1) {
-    // The stored level may not be in the current model option list (happens after switching models); show it as it is.
-    const wanted = state.thinkingLevel || levels[0];
-    const values = levels.includes(wanted) ? levels : [...levels, wanted];
-    if (el.thinkingSelect.dataset.values !== values.join(',')) {
-      el.thinkingSelect.innerHTML = '';
-      for (const level of values) {
-        const option = document.createElement('option');
-        option.value = level;
-        option.textContent = level;
-        el.thinkingSelect.appendChild(option);
-      }
-      el.thinkingSelect.dataset.values = values.join(',');
-    }
-    el.thinkingSelect.value = wanted;
-    el.thinkingSelect.hidden = false;
-  } else {
-    el.thinkingSelect.hidden = true;
-  }
+  renderThinkingSelect(session.levels || app.thinkingLevels, state.thinkingLevel || '');
 
   el.compactBtn.hidden = false;
   el.exportBtn.hidden = false;
@@ -3394,17 +3406,19 @@ function agentCapabilities() {
   };
 }
 
-function currentModel() {
+function selectedModel() {
   const session = current();
-  const entries = modelEntries();
-  const state = (session && session.state) || {};
-  return state.model || entries[0] || null;
+  if (session) return (session.state && session.state.model) || null;
+  return app.newChat.model || (app.modelDefaults && app.modelDefaults.model) || null;
+}
+
+function currentModel() {
+  return selectedModel() || modelEntries()[0] || null;
 }
 
 function renderModelPill() {
-  const session = current();
   const entries = modelEntries();
-  if (!session || entries.length < 2 || !agentCapabilities().models) {
+  if (entries.length < 2 || !agentCapabilities().models) {
     el.modelPill.hidden = true;
     closeModelPanel();
     return;
@@ -3432,7 +3446,6 @@ function renderModelPill() {
  * skipped, so no dead row is left behind.
  */
 function recentModels(entries) {
-  const session = current();
   const recent = app.recentModels || [];
   const byKey = new Map();
   for (const entry of entries) {
@@ -3441,7 +3454,7 @@ function recentModels(entries) {
 
   const rows = [];
   const seen = new Set();
-  const chosen = session && session.state && session.state.model;
+  const chosen = selectedModel();
   const chosenKey = chosen ? (chosen.provider || '') + '/' + chosen.id : '';
   if (chosenKey && byKey.has(chosenKey)) {
     rows.push(byKey.get(chosenKey));
@@ -3595,8 +3608,8 @@ function renderModelPanel() {
   list.className = 'model-list';
 
   const session = current();
-  const chosen = (session && session.state && session.state.model) || null;
-  const selectedKey = chosen ? chosen.provider + '/' + chosen.id : '';
+  const chosen = selectedModel();
+  const selectedKey = chosen ? (chosen.provider || '') + '/' + chosen.id : '';
 
   const rows = visibleModels();
   modelState.rows = rows;
@@ -3667,19 +3680,25 @@ function renderModelPanel() {
   const count = document.createElement('span');
   count.textContent = rows.length + ' 个模型';
   foot.appendChild(keys);
-  foot.appendChild(refresh);
+  if (session) foot.appendChild(refresh);
   foot.appendChild(count);
   el.modelPanel.appendChild(foot);
 }
 
 function pickModel(entry) {
   const session = current();
-  if (!session) return;
 
   // Move it to the top of recents locally: the panel reopens with the new order right away, without a round trip to Core.
   const key = (entry.provider || '') + '/' + entry.id;
   const rest = (app.recentModels || []).filter((item) => (item.provider || '') + '/' + item.id !== key);
   app.recentModels = [{ provider: entry.provider, id: entry.id }, ...rest].slice(0, RECENT_LIMIT);
+
+  if (!session) {
+    app.newChat.model = { provider: entry.provider || '', id: entry.id, name: entry.name || entry.id };
+    closeModelPanel();
+    renderHeader();
+    return;
+  }
 
   send({ type: 'set_model', key: session.key, provider: entry.provider, modelId: entry.id });
   closeModelPanel();
@@ -4225,6 +4244,7 @@ function restoreLastConversation() {
 
 function openSession(conversation) {
   if (!conversation || !conversation.id) return;
+  resetNewChat();
   rememberConversation(conversation.id);
   switchView('chat');
   if (isNarrow()) setSidebar(false);
@@ -4256,11 +4276,13 @@ function newSession() {
   closeModal();
   if (isNarrow()) setSidebar(false);
   rememberDraft();
+  resetNewChat();
   app.currentKey = null;
   showWorkspace(false);
   renderHeader();
   renderComposerState();
   renderSessionList();
+  send({ type: 'list_models' });
   el.input.focus();
 }
 
@@ -5002,7 +5024,16 @@ function startSession(cwd) {
   setOverlay('正在打开对话…');
   pendingCwd = cwd;
   app.lastCwd = cwd;
-  if (!send({ type: 'new_conversation', cwd })) {
+  const payload = { type: 'new_conversation', cwd };
+  if (app.newChat.model) {
+    payload.model = {
+      provider: app.newChat.model.provider || '',
+      id: app.newChat.model.id,
+      name: app.newChat.model.name || app.newChat.model.id,
+    };
+  }
+  if (app.newChat.thinkingLevel) payload.thinkingLevel = app.newChat.thinkingLevel;
+  if (!send(payload)) {
     setOverlay(null);
     toast('还没连上 Seven Station Core，等连接恢复再试', 'warning');
   }
@@ -6472,7 +6503,10 @@ document.addEventListener('mousedown', (event) => {
 
 el.thinkingSelect.addEventListener('change', () => {
   const session = current();
-  if (!session) return;
+  if (!session) {
+    app.newChat.thinkingLevel = el.thinkingSelect.value;
+    return;
+  }
   send({ type: 'set_thinking', key: session.key, level: el.thinkingSelect.value });
 });
 
@@ -7954,6 +7988,7 @@ function dispatch(message) {
       if (message.css !== undefined) {
         applyCustomCss(message.css || '');
       }
+      if (!app.currentKey) renderHeader();
       if (Array.isArray(message.workspaces)) {
         app.recentWorkspaces = message.workspaces;
       }
@@ -8288,6 +8323,7 @@ function onSessionState(message) {
   }
   rememberDraft();
   app.byKey.set(key, session);
+  if (!app.currentKey) resetNewChat();
   app.currentKey = key;
   rememberConversation(key);
   restoreDraft(key);
@@ -8379,14 +8415,16 @@ function onOlderMessages(message) {
 function onModels(message) {
   const session = app.byKey.get(message.key);
   if (message.data) app.models = message.data;
-  if (session) session.levels = message.thinkingLevels || null;
+  app.thinkingLevels = message.thinkingLevels || null;
+  if (message.defaults) app.modelDefaults = message.defaults;
+  if (session) session.levels = app.thinkingLevels;
   if (message.key === app.currentKey) clearTimeout(modelRefreshTimer);
   if (Array.isArray(message.recent)) app.recentModels = message.recent;
-  if (current()) {
+  if (!app.currentKey || current()) {
     renderHeader();
     // Redraw if the panel is open: the refresh button "refreshing..." resets through this redraw.
     if (modelState.open) renderModelPanel();
-    if (app.modelsAt) renderPage('settings');
+    if (app.modelsAt && current()) renderPage('settings');
   }
 }
 

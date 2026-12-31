@@ -257,7 +257,7 @@ public sealed class CenterHub
                     break;
 
                 case "list_models":
-                    await SendModelsAsync(Require(key, "对话标识"), sender, message["force"]?.GetValue<bool>() == true);
+                    await SendModelsAsync(key, sender, message["force"]?.GetValue<bool>() == true);
                     break;
 
                 case "list_commands":
@@ -1869,6 +1869,47 @@ public sealed class CenterHub
         var title = message["title"]?.GetValue<string>();
         var conversation = _store.Create(cwd, title);
         InheritLastSettings(conversation);
+
+        var inherited = RequireConversation(conversation.Id);
+        var chosen = new JsonObject();
+        if (Parse(inherited.Model) is { } inheritedModel)
+        {
+            chosen["model"] = inheritedModel.DeepClone();
+        }
+        if (!string.IsNullOrEmpty(inherited.ThinkingLevel))
+        {
+            chosen["thinkingLevel"] = inherited.ThinkingLevel;
+        }
+
+        var explicitChoice = false;
+        if (message["model"] is JsonObject model
+            && model["id"]?.GetValue<string>() is { Length: > 0 } modelId)
+        {
+            var provider = model["provider"]?.GetValue<string>() ?? string.Empty;
+            var selected = new JsonObject { ["id"] = modelId };
+            if (provider.Length > 0)
+            {
+                selected["provider"] = provider;
+            }
+            if (model["name"]?.GetValue<string>() is { Length: > 0 } name)
+            {
+                selected["name"] = name;
+            }
+            chosen["model"] = selected;
+            RememberRecentModel(provider, modelId);
+            explicitChoice = true;
+        }
+        if (message["thinkingLevel"]?.GetValue<string>() is { Length: > 0 } level)
+        {
+            chosen["thinkingLevel"] = level;
+            explicitChoice = true;
+        }
+        if (explicitChoice)
+        {
+            RememberLastSettings(chosen);
+            _store.SaveTurn(conversation.Id, null, null, chosen);
+        }
+
         RememberWorkspace(conversation.Cwd);
         Log.Write($"新对话 {conversation.Id} cwd={cwd}");
         SendState(conversation.Id, sender);
@@ -2832,9 +2873,57 @@ public sealed class CenterHub
 
     private const int RecentModelLimit = 7;
 
-    private async Task SendModelsAsync(string id, CenterConnection sender, bool force = false)
+    private JsonObject NewChatDefaults()
     {
-        RequireConversation(id);
+        var defaults = new JsonObject();
+        if (Parse(_store.GetSetting("lastModel")) is { } last)
+        {
+            defaults["model"] = last.DeepClone();
+        }
+        else if (PiDefaultModel() is { } fallback)
+        {
+            defaults["model"] = fallback.DeepClone();
+        }
+
+        if (_store.GetSetting("lastThinkingLevel") is { Length: > 0 } level)
+        {
+            defaults["thinkingLevel"] = level;
+        }
+
+        return defaults;
+    }
+
+    private JsonObject ModelsMessage(string? id, JsonObject? models, JsonObject? levels)
+    {
+        var response = new JsonObject
+        {
+            ["type"] = "models",
+            ["recent"] = RecentModels().DeepClone(),
+            ["defaults"] = NewChatDefaults(),
+        };
+        if (!string.IsNullOrEmpty(id))
+        {
+            response["key"] = id;
+        }
+        if (models is not null)
+        {
+            response["data"] = models.DeepClone();
+        }
+        if (levels is not null)
+        {
+            response["thinkingLevels"] = levels.DeepClone();
+        }
+
+        return response;
+    }
+
+    private async Task SendModelsAsync(string? id, CenterConnection sender, bool force = false)
+    {
+        var hasConversation = !string.IsNullOrWhiteSpace(id);
+        if (hasConversation)
+        {
+            RequireConversation(id!);
+        }
 
         // The model list is conversation-independent, so cache it: looking at history must not
         // start a Pi process. The cache must expire: when Pi deletes or renames a model, a stale
@@ -2846,32 +2935,26 @@ public sealed class CenterHub
         var fresh = cachedModels is not null && cachedLevels is not null && !force && age < ModelsTtlMs;
         if (fresh)
         {
-            sender.Send(new JsonObject
-            {
-                ["type"] = "models",
-                ["key"] = id,
-                ["data"] = cachedModels!.DeepClone(),
-                ["thinkingLevels"] = cachedLevels!.DeepClone(),
-                ["recent"] = RecentModels().DeepClone(),
-            });
+            sender.Send(ModelsMessage(id, cachedModels, cachedLevels));
             return;
         }
 
-        var live = EnsureLive(RequireConversation(id));
+        // The new-chat page has no conversation to ask Pi and should not start one just to
+        // show the picker: serve whatever list is cached.
+        if (!hasConversation)
+        {
+            sender.Send(ModelsMessage(null, cachedModels, cachedLevels));
+            return;
+        }
+
+        var live = EnsureLive(RequireConversation(id!));
 
         // Asking for the list while Pi is running a turn queues the command until that turn ends,
         // leaving the UI on "refreshing" with a 120s default timeout. Answer from cache and say
         // why it is not fresh.
         if (live.Streaming && cachedModels is not null && cachedLevels is not null)
         {
-            sender.Send(new JsonObject
-            {
-                ["type"] = "models",
-                ["key"] = id,
-                ["data"] = cachedModels.DeepClone(),
-                ["thinkingLevels"] = cachedLevels.DeepClone(),
-                ["recent"] = RecentModels().DeepClone(),
-            });
+            sender.Send(ModelsMessage(id, cachedModels, cachedLevels));
             sender.Send(new JsonObject
             {
                 ["type"] = "notice",
@@ -2888,8 +2971,8 @@ public sealed class CenterHub
         // loses context); they roll forward on their next prompt once idle.
         if (force)
         {
-            await RestartIdleSessionsAsync(id);
-            live = EnsureLive(RequireConversation(id));
+            await RestartIdleSessionsAsync(id!);
+            live = EnsureLive(RequireConversation(id!));
             await ApplyStoredSettingsAsync(live);
         }
 
@@ -2943,14 +3026,7 @@ public sealed class CenterHub
             levelData = Parse(_store.GetSetting("thinkingLevels"));
         }
 
-        var response = new JsonObject
-        {
-            ["type"] = "models",
-            ["key"] = id,
-            ["recent"] = RecentModels().DeepClone(),
-            ["data"] = modelData?.DeepClone(),
-            ["thinkingLevels"] = levelData?.DeepClone(),
-        };
+        var response = ModelsMessage(id, modelData, levelData);
         if (refreshed) Broadcast(response);
         else sender.Send(response);
     }
